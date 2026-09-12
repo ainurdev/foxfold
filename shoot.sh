@@ -7,7 +7,8 @@
 set -euo pipefail
 
 OUT="${1:-/tmp/sw.png}"
-PROFILE="/path/to/firefox/profile"
+# Override with SW_PROFILE=/path/to/profile to target a different profile dir.
+PROFILE="${SW_PROFILE:-$HOME/.mozilla/firefox/test-profile}"
 
 lock=$(readlink "$PROFILE/lock" 2>/dev/null || true)
 tpid="${lock##*+}"
