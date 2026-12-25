@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — workspace, super-pin and branch commands on the native tab context menu.
+// Foxfold — workspace, super-pin and branch commands on the native tab context menu.
 //
 // Firefox blocks dragging tabs out of the tab strip onto the toolbar, so this is
 // the way to move tabs between workspaces: right-click a tab (or a multi-selection)

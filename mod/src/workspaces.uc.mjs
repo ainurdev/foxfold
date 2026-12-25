@@ -4,7 +4,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — per-window entry point.
+// Foxfold — per-window entry point.
 //
 // Wires the store, the per-window controller, the sidebar strip and the keyboard
 // shortcuts together, and keeps them in sync when the Manage page edits config.
@@ -51,7 +51,7 @@ const { default: Api } = ChromeUtils.importESModule(
       try {
         strip.build();
       } catch (e) {
-        console.error("[sine-workspaces] strip build failed (engine still active):", e);
+        console.error("[Foxfold] strip build failed (engine still active):", e);
       }
 
       const shortcuts = new WorkspacesShortcuts(win, controller);
@@ -61,7 +61,7 @@ const { default: Api } = ChromeUtils.importESModule(
       try {
         tabMenu.build();
       } catch (e) {
-        console.error("[sine-workspaces] tab menu build failed:", e);
+        console.error("[Foxfold] tab menu build failed:", e);
       }
 
       const unobserve = Store.observeConfigChange(async () => {
@@ -72,12 +72,12 @@ const { default: Api } = ChromeUtils.importESModule(
       try {
         Api.register(controller);
       } catch (e) {
-        console.error("[sine-workspaces] script API register failed:", e);
+        console.error("[Foxfold] script API register failed:", e);
       }
 
       win.__sineWorkspacesAPI = { controller, strip, shortcuts, tabMenu };
       console.log(
-        `[sine-workspaces] ready — ${Store.workspaces.length} workspaces, active=${controller.activeId}`
+        `[Foxfold] ready — ${Store.workspaces.length} workspaces, active=${controller.activeId}`
       );
 
       // Optional dev self-test (pref-gated) — logs behavior for terminal verification.
@@ -99,13 +99,13 @@ const { default: Api } = ChromeUtils.importESModule(
           strip.destroy();
           controller.destroy();
         } catch (e) {
-          console.warn("[sine-workspaces] cleanup error:", e);
+          console.warn("[Foxfold] cleanup error:", e);
         }
       };
       if (typeof win.addUnloadListener === "function") win.addUnloadListener(cleanup);
       else win.addEventListener("unload", cleanup, { once: true });
     } catch (e) {
-      console.error("[sine-workspaces] init failed:", e);
+      console.error("[Foxfold] init failed:", e);
     }
   });
 })();

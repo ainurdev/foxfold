@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — vertical-tabs workspace strip with a nav-bar fallback.
+// Foxfold — vertical-tabs workspace strip with a nav-bar fallback.
 //
 // Adds workspace chips above the pinned tabs (icon + live tab count,
 // workspace name as tooltip, active chip highlighted). Right-click for search,

@@ -2,14 +2,14 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — dev self-test. Only runs when the pref
+// Foxfold — dev self-test. Only runs when the pref
 // `sine-workspaces.selftest` is true. Exercises the strip + engine end-to-end
 // and logs each step, so behavior can be verified from the terminal without a
 // screenshot. Not loaded in normal use.
 
 import Store from "./store.sys.mjs";
 
-const P = "[sine-workspaces:selftest]";
+const P = "[Foxfold:selftest]";
 
 function visibleCount(gBrowser) {
   return [...gBrowser.tabs].filter(

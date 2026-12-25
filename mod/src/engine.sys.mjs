@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — per-window workspace controller.
+// Foxfold — per-window workspace controller.
 //
 // One instance per browser window. Owns tab visibility for that window: it hides
 // tabs (pinned + normal + grouped) that don't belong to the active workspace and
@@ -195,7 +195,7 @@ export class WorkspacesController {
       try {
         cb(this, snapshot);
       } catch (e) {
-        console.warn("[sine-workspaces] listener error:", e);
+        console.warn("[Foxfold] listener error:", e);
       }
     }
   }
@@ -390,7 +390,7 @@ export class WorkspacesController {
       try {
         this.gBrowser.ungroupTab(tab);
       } catch (e) {
-        console.warn("[sine-workspaces] ungroupTab failed:", e);
+        console.warn("[Foxfold] ungroupTab failed:", e);
       }
     }
   }
@@ -485,7 +485,7 @@ export class WorkspacesController {
         JSON.parse(this.win.SessionStore.getTabState(tab));
       return isNewTab((userTypedClear && userTypedValue) || entries[(index || entries.length) - 1]?.url);
     } catch (e) {
-      console.warn("[sine-workspaces] unreadable session state:", e);
+      console.warn("[Foxfold] unreadable session state:", e);
       return false;
     }
   }
@@ -971,7 +971,7 @@ export class WorkspacesController {
       };
       return this.gBrowser.addTab(url, params);
     } catch (e) {
-      console.warn("[sine-workspaces] addTab failed:", e);
+      console.warn("[Foxfold] addTab failed:", e);
       return null;
     }
   }

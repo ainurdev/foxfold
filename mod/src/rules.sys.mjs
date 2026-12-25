@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — URL rule matching (glob / regex).
+// Foxfold — URL rule matching (glob / regex).
 //
 // A rule lives in its workspace's `rules` list:
 //   { type: "glob" | "regex", pattern: string, containerId?: number | "none" | null }

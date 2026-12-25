@@ -155,7 +155,7 @@ export class WorkspaceSnapshots {
     try {
       await action();
     } catch (e) {
-      this.win.console.error("[sine-workspaces] snapshot failed", e);
+      this.win.console.error("[Foxfold] snapshot failed", e);
       panel.querySelector("footer").textContent = e.message || "Snapshot operation failed.";
     } finally {
       panel.inert = false;

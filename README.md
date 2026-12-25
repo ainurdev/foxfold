@@ -1,9 +1,12 @@
-# sine-workspaces
+# Foxfold
 
 A [Sine](https://github.com/CosmoCreeper/Sine) mod that adds **Sidebery-style
 workspaces** to Firefox's native vertical tabs. Each workspace has its own
-pins, tabs and folders. Sine Workspaces manages tab visibility, so leave
+pins, tabs and folders. Foxfold manages tab visibility, so leave
 Sidebery disabled. The built-in appearances run without Natsumi.
+
+[Install or update](#install-or-update) · [Script API](#script-api-binffws) ·
+[Develop](#develop)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-porcelain-dark.webp">
@@ -23,25 +26,111 @@ Switching workspaces, in Copper Light:
 
 ![The same window in the Personal, Development and Photography workspaces: tabs and pins change, the super-pinned calendar, the call and the music stay](docs/images/switch-workspaces.webp)
 
+## Install or update
+
+You need `bash`, `rsync`, `jq`, `node` and `python3`. Get the files with Git
+
+```sh
+git clone https://github.com/ainurdev/foxfold.git
+cd foxfold
+```
+
+or download [the ZIP](https://github.com/ainurdev/foxfold/archive/refs/heads/main.zip),
+which unpacks to `foxfold-main`. Run the commands below from that folder.
+
+Open `about:profiles` in the Firefox instance you want to change. Copy the
+**Root Directory** of the target profile. For a built-in appearance, disable
+Natsumi if present and keep Sine enabled. Close that Firefox instance first.
+
+### Fresh Linux profile
+
+Sine has a browser startup hook and a separate loader in each profile. If the
+same Firefox installation already runs Sine in another profile, open the new
+profile once and close it, then run
+
+```sh
+./deploy.sh --setup-sine "/absolute/path/to/your/firefox/profile"
+```
+
+This checks the startup hook in the Firefox installation identified by
+`compatibility.ini`. It downloads the official [profile bootloader](https://github.com/sineorg/bootloader/releases/tag/v0.1.4)
+and [Sine engine](https://github.com/CosmoCreeper/Sine/releases/tag/v2.3.3),
+verifies their SHA-256 digests, installs them under `chrome/utils` and
+`chrome/JS`, then installs Foxfold. Existing loaders are never overwritten.
+An empty `chrome/sine-mods` directory alone cannot load the mod. If Firefox
+lacks the startup hook, follow the [Sine installation guide](https://github.com/sineorg/docs/blob/main/src/installation.md)
+first. No other profile is needed as a source.
+
+### Profiles already running Sine, and updates
+
+```sh
+./deploy.sh "/absolute/path/to/your/firefox/profile"
+```
+
+The script works offline. It runs the static checks, syncs the mod and updates
+its entry in `mods.json`. It preserves `config/workspaces.json` and replaces any
+other local edits inside the installed mod directory. Start that profile again
+to load the updated browser hooks. If necessary, right-click the tab strip and
+choose **Turn on Vertical Tabs**. Expand the sidebar and open
+`about:preferences#workspaces`. The installer leaves Natsumi and other mods alone.
+To return to your previous Natsumi setup, choose **Follow Firefox**,
+re-enable Natsumi in Sine and restart Firefox.
+
+### Coming from Sine Workspaces
+
+Foxfold is the new name of Sine Workspaces, which lived in
+[mpourismaiel/dotfiles](https://github.com/mpourismaiel/dotfiles). Get this
+repository as a new folder, since pulling the old one won't switch to it, and
+run the update command above. It replaces the old mod in place. Workspaces,
+rules, tabs, nested trees, super-pins, snapshots and settings stay.
+
+If you never picked a look, the sidebar changes from **Follow Firefox** to
+**Porcelain Light**. Pick **Follow Firefox** under **Settings → Foxfold** to
+change it back.
+
+These names keep `sine-workspaces` on purpose, because existing profiles and
+scripts depend on them:
+
+- the key in `mods.json` and the folder `chrome/sine-mods/sine-workspaces/`
+- `chrome://sine-workspaces/` and `about:preferences#workspaces`
+- the `sine-workspaces.*` preferences and the workspace data saved with each tab
+- `<profile>/sine-workspaces-ipc/`, `<profile>/sine-workspaces-snapshots/` and
+  the `ffws` command
+
+### Without `deploy.sh`
+
+`deploy.sh` needs a Unix shell. On Windows, with Firefox closed and Sine already
+running in the profile, back up `chrome\sine-mods\mods.json` and then
+
+1. copy everything inside `mod` into `chrome\sine-mods\sine-workspaces`,
+   keeping the `config` folder that is already there
+2. set the `sine-workspaces` key of `mods.json` to the contents of
+   `mod.entry.json`, leaving the other keys alone. Save it as UTF-8 without a BOM
+
+These steps haven't been run on Windows yet.
+
 ## Appearance
 
 Enable vertical tabs and expand the sidebar. Open **Firefox Settings →
-Workspaces** (`about:preferences#workspaces`) for previews and workspace editing. You can also
+Foxfold** (`about:preferences#workspaces`) for previews and workspace editing. You can also
 right-click a workspace icon and choose **Appearance**, or use the controls
 at the top of **Manage workspaces…**. Appearance changes apply immediately across this
 profile. Switching looks leaves unsaved workspace edits alone.
 
-- **Follow Firefox** is the default. It uses Firefox’s layout and colors
-  and keeps the workspace controls, tab guides and container indicators.
+- **Porcelain Light** is the default. It has a light sage frame and a mountain
+  lake. **Porcelain Dark** uses deep green and a moonlit landscape. Both put
+  the workspace dock at the bottom. Click the sidebar icon on the illustration
+  for reading mode. The same button at the top of the slim rail brings back the
+  tab list. Reading mode is local to the window.
 - **Copper Light** and **Copper Dark** put the workspace strip above the pins. Click the loaded or
   sleeping count in the footer to open a list. Click it again to return.
 - **Graphite Light** and **Graphite Dark** have a separate workspace rail, compact rows and **All**,
   **Loaded** and **Sleeping** filters. The rail scrolls if necessary.
-- **Porcelain Light** has a light sage frame and a mountain lake. **Porcelain Dark**
-  uses deep green and a moonlit landscape. Both put the workspace dock at
-  the bottom. Click the sidebar icon on the illustration for reading mode.
-  The same button at the top of the slim rail brings back the tab list.
-  Reading mode is local to the window.
+- **Follow Firefox** uses Firefox’s layout and colors and keeps the workspace
+  controls, tab guides and container indicators.
+
+The default only applies while no look is saved. Foxfold never changes a look
+you picked, **Follow Firefox** included.
 
 All six built-in looks include **Find a tab**, a new-tab button and a moon beside
 unloaded tabs. Pins wrap as the sidebar narrows. A filter lists matching
@@ -99,7 +188,7 @@ readable. Web pages and the address bar keep their own fonts. Turning
 
 ### Pinned tabs
 
-**Settings → Workspaces → Pinned tabs** previews each style using the current
+**Settings → Foxfold → Pinned tabs** previews each style using the current
 palette. **Framed** uses the search field’s surface with a subtle border.
 **Filled** uses a tint of the theme accent. Both distinguish hover, selection
 and unloaded tabs. **Minimal** keeps the previous look. The container
@@ -140,7 +229,7 @@ The list scrolls when busy and disappears when empty. A divider separates
 shortcuts from visible pins only when both are present. Collapsed sidebars
 and reading mode keep the compact tab badges.
 
-In **Settings → Workspaces → Live Tabs**, choose **All media** (default),
+In **Settings → Foxfold → Live Tabs**, choose **All media** (default),
 **Camera, mic and screen** to omit audio-only tabs, or **Off** to keep just
 the regular indicators. The same choices appear in the workspace
 **Appearance** menu and **Manage workspaces…**.
@@ -175,7 +264,8 @@ button. Hover for the full list. To jump to the source, press
 These settings are Firefox profile preferences, separate from `workspaces.json`.
 
 - `sine-workspaces.appearance` accepts `native`, `copper-light`, `copper`,
-  `graphite-light`, `graphite`, `porcelain` or `porcelain-dark`. Existing
+  `graphite-light`, `graphite`, `porcelain` or `porcelain-dark`. Without it,
+  or with an unknown ID, Foxfold uses `porcelain` (Porcelain Light). Existing
   IDs keep their original light or dark mode.
 - `sine-workspaces.palette.<appearance>` stores `ocean`, `iris`, `rose` or
   `sand`. Choosing Original clears the override for that appearance.
@@ -349,12 +439,15 @@ They survive redeployment. Snapshot controls are disabled in private windows.
 ## Layout
 
 ```
-firefox/sine-workspaces/
+foxfold/
 ├── check.sh            # static validation (node --check, jq) — run before deploy
-├── deploy.sh           # copy → profile sine-mods + register in mods.json
+├── deploy.sh           # install or update: copy → profile sine-mods + register in mods.json
 ├── bin/ffws            # script-API CLI (see "Script API")
 ├── bin/setup-sine      # optional Linux profile setup used by --setup-sine
-├── tests/              # native Firefox tests for the dedicated test profile
+├── tests/              # offline tests, and native Firefox tests for the dedicated test profile
+├── shoot.sh            # KDE dev helper: screenshot the Firefox window of SW_PROFILE
+├── AGENTS.md           # rules for contributors and coding agents
+├── VERIFY.md           # manual checks still waiting for a real Firefox
 ├── docs/images/        # README screenshots (synthetic demo tabs)
 ├── mod.entry.json      # the mods.json entry Sine reads to load this mod
 └── mod/                # deployed payload → chrome/sine-mods/sine-workspaces/
@@ -364,9 +457,10 @@ firefox/sine-workspaces/
     └── manage/         # manage page (html/js/css)
 ```
 
-## Develop & deploy
+## Develop
 
-Edit files under `mod/` in this repo. Run `./check.sh` here for static checks.
+Edit files under `mod/` in this repo. Run `./check.sh` for static checks and
+`python3 tests/test_setup.py` for the offline install checks.
 The optional native tests run with `python3 tests/run-firefox.py` on Linux.
 They require Firefox's Sine autoconfig hook and the closed, non-default
 profile `~/.mozilla/firefox/sine-workspaces-test` registered with that name.
@@ -377,52 +471,13 @@ Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, Live Tabs,
 super-pins and their favicons, the ••• menu, switching motion, viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
-appearance restore. Each run first deletes the session that the previous run
-left in this profile. The runner gives up when Firefox reports no new check for
+appearance restore. Four more starts cover the default look and saved choices.
+Each run first deletes the session that the previous run left in this profile. The runner gives up when Firefox reports no new check for
 60 seconds, so a busy machine makes a run slower but doesn't fail it. When a
 check simulates sound or sharing on a new tab, wait for the tab's first page
 first. Firefox resets that state when the page arrives, even for `about:blank`.
 The runner refuses to overwrite an existing loader. Keep personal profiles out of testing
 and always specify a profile for `ffws` or `shoot.sh`.
-
-### Manual deployment
-
-Open `about:profiles` in the Firefox instance you want to update. Copy the
-**Root Directory** of the target profile. For a built-in appearance, disable
-Natsumi if present and keep Sine enabled. Close that Firefox instance before
-running either command below from the repository root.
-
-**First use in a fresh Linux profile.** Sine has a browser startup hook and
-a separate loader in each profile. If the same Firefox installation already
-runs Sine in another profile, open the new profile once and close it, then run
-
-```sh
-./firefox/sine-workspaces/deploy.sh --setup-sine "/absolute/path/to/your/firefox/profile"
-```
-
-This checks the startup hook in the Firefox installation identified by
-`compatibility.ini`. It downloads the official [profile bootloader](https://github.com/sineorg/bootloader/releases/tag/v0.1.4)
-and [Sine engine](https://github.com/CosmoCreeper/Sine/releases/tag/v2.3.3),
-verifies their SHA-256 digests, installs them under `chrome/utils` and
-`chrome/JS`, then deploys Workspaces. Existing loaders are never overwritten.
-An empty `chrome/sine-mods` directory alone cannot load the mod. If Firefox
-lacks the startup hook, follow the [Sine installation guide](https://github.com/sineorg/docs/blob/main/src/installation.md)
-first. No other profile is needed as a source.
-
-**Updates or profiles already running Sine** use the normal offline command
-
-```sh
-./firefox/sine-workspaces/deploy.sh "/absolute/path/to/your/firefox/profile"
-```
-
-The script runs the static checks, syncs the mod and updates its entry in
-`mods.json`. It preserves `config/workspaces.json` and replaces any other local
-edits inside the installed mod directory. Start that profile again to load
-the updated browser hooks. If necessary, right-click the tab strip and choose
-**Turn on Vertical Tabs**. Expand the sidebar and open
-`about:preferences#workspaces`. The installer leaves Natsumi and other mods alone.
-To return to your previous Natsumi setup, choose **Follow Firefox**,
-re-enable Natsumi in Sine and restart Firefox.
 
 ## Script API (`bin/ffws`)
 
@@ -432,7 +487,7 @@ stdlib only) talks to it and finds the running profile on its own
 (`--profile DIR` / `$FFWS_PROFILE` to override).
 
 For an unexpected browser exit on recent Arch Linux, start Firefox normally,
-then run `./firefox/sine-workspaces/bin/ffws watch-exit` from the repo root.
+then run `./bin/ffws watch-exit` from the repo root.
 Leave the terminal open. It prints the time and exit code or terminating
 signal once, then stops. Ctrl+C stops only the watcher. It reads the mod’s
 process ID and kernel status without requesting tab or call information.
@@ -476,6 +531,7 @@ the pref `sine-workspaces.api.enabled = false`.
   `chrome://sine/content/` → `sine-mods/`). Only the entry `workspaces.uc.mjs`
   is declared in `mods.json`; the helper modules are pulled in via its ES import
   graph.
+- Sine lists the mod as **Foxfold**. Its key stays `sine-workspaces`.
 - `"no-updates": true` keeps Sine's auto-updater from ever fetching/clobbering
   this local mod; `"origin": "store"` lets its scripts load.
 
@@ -499,3 +555,18 @@ alone. It does not install Sine or recover deleted session files.
 
 Run `bash tests/launch-macos.sh` on macOS to check argument handling with a
 temporary fixture.
+
+## Credits
+
+Made by [Mahdi Pourismaiel](https://github.com/mpourismaiel), with the macOS
+launcher, tab nicknames and offline icon fallbacks by
+[Amir Salari](https://github.com/amirtl). Foxfold runs on
+[Sine](https://github.com/CosmoCreeper/Sine) by CosmoCreeper and its
+[bootloader](https://github.com/sineorg/bootloader).
+[Sidebery](https://github.com/mbnuqw/sidebery) inspired the workspaces.
+
+The Git history up to the first Foxfold commit was extracted from
+`firefox/sine-workspaces` in
+[mpourismaiel/dotfiles](https://github.com/mpourismaiel/dotfiles) at commit
+`7c68fec4ff0d7e548537a8e4d357a3fc54701314`. Firefox is a trademark of the
+Mozilla Foundation. Foxfold is not affiliated with Mozilla.

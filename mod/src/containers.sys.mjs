@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — Multi-Account Containers helpers.
+// Foxfold — Multi-Account Containers helpers.
 //
 // A workspace may declare a default containerId (userContextId). When set, new
 // blank tabs opened while that workspace is active are (re)opened in it. This is
@@ -28,7 +28,7 @@ const ContextualIdentityService = (() => {
       /* try the next known location */
     }
   }
-  console.warn("[sine-workspaces] ContextualIdentityService unavailable — container defaults disabled");
+  console.warn("[Foxfold] ContextualIdentityService unavailable — container defaults disabled");
   return null;
 })();
 

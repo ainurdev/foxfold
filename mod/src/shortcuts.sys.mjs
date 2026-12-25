@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — keyboard shortcuts.
+// Foxfold — keyboard shortcuts.
 //
 //   Ctrl+1 … Ctrl+9        → activate the Nth tab in the ACTIVE workspace
 //                            (counting pinned tabs first, then normal; 9 = last).

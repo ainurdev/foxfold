@@ -103,7 +103,7 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def run_firefox(restart, base_url=""):
+def run_firefox(restart=False, base_url="", look=""):
     command = ["/usr/bin/firefox", "-headless", "-no-remote", "-profile", str(PROFILE),
                "-purgecaches"]
     if not restart:
@@ -111,7 +111,7 @@ def run_firefox(restart, base_url=""):
     process = subprocess.Popen(
         command,
         env={**os.environ, "SINE_WORKSPACES_TEST": str(PROFILE), "SW_DUPLICATE_URL": base_url,
-             "SINE_WORKSPACES_RESTART": "1" if restart else "0"},
+             "SINE_WORKSPACES_RESTART": "1" if restart else "0", "SINE_WORKSPACES_LOOK": look},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
     )
     log, stalled = "", False
@@ -172,6 +172,10 @@ def main():
             finally:
                 server.shutdown()
         run_firefox(restart=True)
+        # The run above cleared every appearance preference. Start fresh, then
+        # start again with each choice the previous process saved.
+        for look in (">native", "native>graphite", "graphite>copper-light", "copper-light>"):
+            run_firefox(look=look)
     finally:
         manifest.unlink(missing_ok=True)
         payload.unlink(missing_ok=True)

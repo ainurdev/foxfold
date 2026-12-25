@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Static validation for sine-workspaces. No browser is launched; nothing live is
+# Static validation for Foxfold. No browser is launched; nothing live is
 # touched. Run this before deploy.sh.
 set -euo pipefail
 
@@ -22,7 +22,7 @@ while IFS= read -r -d '' f; do
   else
     echo "  FAIL $f"; fail=1
   fi
-done < <(find . -type f -name '*.json' -not -path './mod/config/workspaces.json' -print0)
+done < <(find . \( -name .git -o -name .mystical \) -prune -o -type f -name '*.json' -not -path './mod/config/workspaces.json' -print0)
 
 echo "== Python syntax =="
 for f in bin/ffws bin/setup-sine tests/*.py; do

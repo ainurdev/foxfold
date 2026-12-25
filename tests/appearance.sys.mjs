@@ -115,8 +115,8 @@ export async function runAppearance(win, c, strip) {
     "a collapsed sidebar retains workspace access without the expanded controls");
   if (expanded) host.setAttribute("expanded", "true");
   Services.prefs.setStringPref("sine-workspaces.appearance", "unknown");
-  check(!root.hasAttribute("data-sine-look") && !ui(".sine-frame") && child.selected,
-    "unknown appearance falls back to native Firefox with the same selection");
+  check(root.dataset.sineLook === "porcelain" && ui(".sine-frame") && child.selected,
+    "unknown appearance falls back to Porcelain Light with the same selection");
   theme("native");
 
   host.setAttribute("expanded", "true");

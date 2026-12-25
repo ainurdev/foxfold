@@ -98,7 +98,7 @@ export function attachPreferences(win, openManage) {
     };
     const nav = el("moz-page-nav-button", {
       id: "category-workspaces", view: PANE, iconsrc: "chrome://browser/skin/tabs.svg",
-    }, "Workspaces");
+    }, "Foxfold");
     const sheet = el("link", {
       rel: "stylesheet", href: "chrome://sine-workspaces/content/styles/preferences.css",
     });
@@ -154,7 +154,7 @@ export function attachPreferences(win, openManage) {
     }
     const rounded = el("input", { type: "checkbox", id: "sw-round-websites" });
     rounded.addEventListener("change", () => { Appearance.rounded = rounded.checked; });
-    pane.append(el("header", {}, el("h1", {}, "Workspaces"), manage));
+    pane.append(el("header", {}, el("h1", {}, "Foxfold"), manage));
     const stopEditor = workspaceEditor(pane, el);
     pane.append(
       el("p", {}, "Appearance changes apply immediately to all windows in this profile."),

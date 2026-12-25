@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Deploy sine-workspaces into a Firefox profile's Sine mods directory.
+# Install or update Foxfold in a Firefox profile's Sine mods directory.
 #
 #   ./deploy.sh <profile-dir>            # deploy to the given Firefox profile
 #   ./deploy.sh --setup-sine <profile-dir>  # install Sine in a fresh profile first
 #   ./deploy.sh --close <profile-dir>    # ...and close the terminal on success
-#                                        # (used by the __ignore__/scripts SPC p S wrapper)
+#                                        # (for editor or launcher wrappers)
 #
 # The profile path is a required argument — this script is committed, so it must
-# not hardcode a machine-specific profile. Personal paths live in the (ignored)
-# __ignore__/scripts/ wrapper.
+# not hardcode a machine-specific profile.
+#
+# Foxfold was first published as Sine Workspaces. Its key, directory, preferences
+# and data keep the "sine-workspaces" name, so an update replaces the old copy in
+# place instead of adding a second mod.
 #
 # Never launches or kills Firefox. Normal updates only write chrome/sine-mods/.
 # --setup-sine additionally installs the profile loader under chrome/{utils,JS}.
@@ -59,7 +62,7 @@ if [[ "$SETUP" -eq 1 ]]; then
   python3 bin/setup-sine "$PROFILE"
 fi
 
-echo "Deploying to: $PROFILE"
+echo "Installing Foxfold in: $PROFILE"
 
 # --- 1. sync mod payload (preserve the user's live config) ----------------
 mkdir -p "$DEST"
@@ -76,12 +79,13 @@ else
      '{"sine-workspaces": $entry}' > "$tmp"
 fi
 mv "$tmp" "$MODS_JSON"
-echo "  registered sine-workspaces in $(basename "$MODS_JSON")"
+echo "  registered Foxfold (sine-workspaces) in $(basename "$MODS_JSON")"
 
 echo
 echo "Done. Restart Firefox with profile \"$PROFILE\" to apply."
+echo "Porcelain Light applies until you pick a look. Follow Firefox is in Settings → Foxfold."
 
-# --- close the terminal only when asked (SPC p S wrapper passes --close) ---
+# --- close the terminal only when asked (--close) ---
 # A failed check/deploy exits non-zero above, so we never reach here on failure.
 if [[ "$CLOSE" -eq 1 ]]; then
   echo "closing terminal…"

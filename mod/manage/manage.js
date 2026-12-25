@@ -1,5 +1,5 @@
 /*
- * sine-workspaces — Manage page.
+ * Foxfold — Manage page.
  * Runs in a privileged chrome:// document. Reuses the mod's Store/Containers/Rules
  * modules (loaded in the system global so their IOUtils/Services refs resolve).
  */
@@ -61,7 +61,7 @@ function header() {
   return el(
     "header",
     {},
-    el("h1", {}, "Workspaces"),
+    el("h1", {}, "Foxfold workspaces"),
     el(
       "div",
       { class: "actions" },

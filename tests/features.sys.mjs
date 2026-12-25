@@ -226,12 +226,17 @@ export async function runFeatures(win, c, strip, store) {
       "failed workspace writes roll back staged tabs and preserve selection");
     await store.save();
     c.switchTo("ws0");
+    Services.prefs.clearUserPref("sine-workspaces.appearance");
     strip.openManage();
     const editor = b.selectedBrowser;
     for (let i = 0; i < 100 && !editor.contentDocument?.querySelector("header .primary"); i++) await wait(20);
     const doc = editor.contentDocument;
     check(doc?.querySelector("header .primary"), "Manage opens the existing workspace configuration");
     const appearance = doc.getElementById("appearance");
+    check(doc.title === "Foxfold: Manage workspaces" && appearance.value === "porcelain" &&
+      doc.documentElement.dataset.sineLook === "porcelain" && !doc.getElementById("color-scheme").disabled &&
+      win.document.documentElement.dataset.sineLook === "porcelain",
+      "Manage and the browser use Porcelain Light without a saved look");
     const draft = doc.querySelector(".name-input");
     const savedName = draft.value;
     draft.value = "Unsaved change";
@@ -259,7 +264,7 @@ export async function runFeatures(win, c, strip, store) {
     check(pane && !pane.hidden && field('[value="gradient"]').checked && field("#sw-round-websites").checked &&
       prefs().querySelectorAll("#category-workspaces").length === 1 &&
       field('[value="native"]').checked && pane.querySelectorAll(".sw-preview").length === 7,
-      "Firefox Settings opens the Workspaces category with previews and the options from Manage");
+      "Firefox Settings opens the Foxfold category with previews and the options from Manage");
     const change = (el, value) => {
       el.value = value;
       el.dispatchEvent(new el.ownerDocument.defaultView.Event("change"));
@@ -322,11 +327,11 @@ export async function runFeatures(win, c, strip, store) {
       win.document.documentElement.dataset.sineLook === "porcelain-dark" && draft.value === "Unsaved change",
       "Settings updates Manage and the menu without saving workspace edits");
     await prefs().defaultView.gotoPref("paneSearch");
-    check(pane.hidden, "leaving Workspaces hides the custom controls");
+    check(pane.hidden, "leaving Foxfold hides the custom controls");
     await prefs().defaultView.gotoPref("paneWorkspaces");
     win.document.querySelector('#sine-ws-appearance [value="native"]').doCommand();
     check(!pane.hidden && field('[value="native"]').checked && prefs().querySelectorAll("#sine-ws-settings").length === 1,
-      "returning to Workspaces keeps the settings in sync");
+      "returning to Foxfold keeps the settings in sync");
     field("button").click();
     check(b.selectedBrowser === editor && draft.value === "Unsaved change",
       "Manage from Firefox Settings returns to the same draft");

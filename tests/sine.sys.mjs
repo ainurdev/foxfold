@@ -47,6 +47,21 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         Store._config = Store._normalize({
           workspaces: Array.from({ length: 8 }, (_, i) => ({ id: "ws" + i })),
         });
+        // "saved>next": the look this start expects and the one it leaves behind.
+        const looks = Services.env.get("SINE_WORKSPACES_LOOK");
+        if (looks) {
+          const c = new WorkspacesController(win);
+          c.init();
+          const startStrip = new WorkspacesStrip(win, c);
+          startStrip.build();
+          const { runStartup } = ChromeUtils.importESModule("chrome://userscripts/content/startup.sys.mjs");
+          await runStartup(win, startStrip, ...looks.split(">"));
+          startStrip.destroy();
+          c.destroy();
+          dump("SW DONE\n");
+          Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
+          return;
+        }
         if (restart) {
           Services.prefs.setIntPref("browser.startup.page", 0);
           const c = new WorkspacesController(win);
@@ -99,6 +114,9 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         }
         Store.setLastActiveId("ws0");
         resetAppearance();
+        // The checks below measure Firefox's own rows first. startup.sys.mjs
+        // covers the default look.
+        Services.prefs.setStringPref("sine-workspaces.appearance", "native");
         const controller = new WorkspacesController(win);
         const strip = new WorkspacesStrip(win, controller);
         const shortcuts = new WorkspacesShortcuts(win, controller);

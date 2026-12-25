@@ -1,10 +1,10 @@
 {
   "id": "sine-workspaces",
-  "name": "Sine Workspaces",
+  "name": "Foxfold",
   "author": "mahdi",
   "description": "Workspaces for Firefox vertical tabs with light and dark Copper, Graphite and Porcelain layouts, color and font previews in Settings, nested branches, parking, global search, duplicate suggestions, snapshots and container-aware URL rules.",
   "version": "0.1.0",
-  "homepage": "",
+  "homepage": "https://github.com/ainurdev/foxfold",
   "style": {
     "chrome": "styles/workspaces.css"
   },

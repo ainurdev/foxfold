@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — persistent store + per-tab workspace tagging.
+// Foxfold — persistent store + per-tab workspace tagging.
 //
 // This is a background (.sys.mjs) singleton shared across all browser windows.
 // It owns:
@@ -28,7 +28,7 @@ const SessionStore = (() => {
     }
   }
   throw new Error(
-    "[sine-workspaces] SessionStore module not found at any known path: " +
+    "[Foxfold] SessionStore module not found at any known path: " +
       paths.join(", ")
   );
 })();
@@ -62,6 +62,9 @@ const ROUND_PREF = "sine-workspaces.rounded-websites";
 const INDICATOR_PREF = "sine-workspaces.container-indicator";
 const LIVE_TABS_PREF = "sine-workspaces.live-tabs";
 const PINS_PREF = "sine-workspaces.pins.";
+// Applies until the user picks a look, and in place of an ID this version
+// doesn't know. Never write it back: a saved "native" is a deliberate choice.
+const DEFAULT_LOOK = "porcelain";
 const hasChoice = (choices, id) => choices.some(([key]) => key === id);
 
 export const Appearance = {
@@ -85,8 +88,8 @@ export const Appearance = {
   ],
   sizes: [12, 13, 14, 15, 16, 17, 18].map(px => [px, px + " px"]),
   get value() {
-    const id = Services.prefs.getStringPref(LOOK_PREF, "native");
-    return hasChoice(this.choices, id) ? id : "native";
+    const id = Services.prefs.getStringPref(LOOK_PREF, DEFAULT_LOOK);
+    return hasChoice(this.choices, id) ? id : DEFAULT_LOOK;
   },
   set value(id) {
     if (hasChoice(this.choices, id)) Services.prefs.setStringPref(LOOK_PREF, id);
@@ -218,7 +221,7 @@ const Store = {
         await IOUtils.makeDirectory(PathUtils.parent(CONFIG_PATH), { createAncestors: true });
         await IOUtils.writeJSON(CONFIG_PATH, raw);
       } catch (e) {
-        console.warn("[sine-workspaces] could not seed config:", e);
+        console.warn("[Foxfold] could not seed config:", e);
       }
     }
     this._config = this._normalize(raw);
@@ -231,7 +234,7 @@ const Store = {
     try {
       this._config = this._normalize(await IOUtils.readJSON(CONFIG_PATH));
     } catch (e) {
-      console.warn("[sine-workspaces] reload failed:", e);
+      console.warn("[Foxfold] reload failed:", e);
     }
     return this._config;
   },
@@ -369,7 +372,7 @@ const Store = {
     try {
       SessionStore.setCustomTabValue(tab, TAG_KEY, String(id));
     } catch (e) {
-      console.warn("[sine-workspaces] setTabWorkspace failed:", e);
+      console.warn("[Foxfold] setTabWorkspace failed:", e);
     }
   },
 

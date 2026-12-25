@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ffws — drive the sine-workspaces Firefox mod from a script or an agent.
+"""ffws — drive the Foxfold Firefox mod from a script or an agent.
 
 Talks to the mod through a file mailbox in the Firefox profile
 (<profile>/sine-workspaces-ipc/{requests,responses}); nothing listens on the
@@ -83,7 +83,7 @@ def find_profile(explicit):
     if explicit:
         p = Path(explicit).expanduser()
         if not (p / "sine-workspaces-ipc").is_dir():
-            die(f"{p} has no sine-workspaces-ipc/ — is the mod deployed and Firefox running?")
+            die(f"{p} has no sine-workspaces-ipc/ — is Foxfold installed and Firefox running?")
         return p
     live = []
     for root in PROFILE_ROOTS:
@@ -97,9 +97,9 @@ def find_profile(explicit):
             if pid_alive(pid):
                 live.append(alive.parent.parent)
     if not live:
-        die("no running Firefox with sine-workspaces found (deploy the mod, start Firefox)")
+        die("no running Firefox with Foxfold found (install the mod, start Firefox)")
     if len(live) > 1:
-        die("several running profiles have the mod — pick one with --profile:\n  "
+        die("several running profiles have Foxfold — pick one with --profile:\n  "
             + "\n  ".join(map(str, live)))
     return live[0]
 
@@ -181,7 +181,7 @@ def call(profile, req, timeout):
             return body
         time.sleep(0.05)
     (ipc / "requests" / f"{rid}.json").unlink(missing_ok=True)
-    die(f"no answer within {timeout}s — is Firefox running with the mod "
+    die(f"no answer within {timeout}s — is Firefox running with Foxfold "
         "(and sine-workspaces.api.enabled true)?", 3)
 
 

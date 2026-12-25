@@ -2,7 +2,7 @@
 // @ignorecache
 // ==/UserScript==
 //
-// sine-workspaces — script API (driven by the `ffws` CLI in ../../bin/).
+// Foxfold — script API (driven by the `ffws` CLI in ../../bin/).
 //
 // A file mailbox in the profile, so nothing listens on the network:
 //   <profile>/sine-workspaces-ipc/requests/<id>.json   ← CLI writes (tmp + rename)
@@ -541,13 +541,13 @@ async function poll() {
         body = await handle(req);
       } catch (e) {
         body = { ok: false, errors: [{ error: e instanceof ApiError ? e.message : String(e) }] };
-        if (!(e instanceof ApiError)) console.error("[sine-workspaces] api error:", e);
+        if (!(e instanceof ApiError)) console.error("[Foxfold] api error:", e);
       }
       await respond(id, body);
     }
   } catch (e) {
     if (e?.name !== "NotFoundError") {
-      console.warn("[sine-workspaces] api poll failed:", e);
+      console.warn("[Foxfold] api poll failed:", e);
     }
   } finally {
     busy = false;
@@ -566,7 +566,7 @@ async function start() {
       startedAt: new Date().toISOString(),
     });
   } catch (e) {
-    console.warn("[sine-workspaces] api mailbox setup failed:", e);
+    console.warn("[Foxfold] api mailbox setup failed:", e);
     return;
   }
   Store.observeConfigChange(() => Store.reload());
