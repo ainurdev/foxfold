@@ -28,6 +28,78 @@ Switching workspaces, in Copper Light:
 
 ## Install or update
 
+One command sets up Sine and Foxfold, and the same command updates Foxfold.
+
+**Linux and macOS**, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ainurdev/foxfold/main/install.sh | bash
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ainurdev/foxfold/main/install.ps1 | iex
+```
+
+You can read [install.sh](install.sh) and [install.ps1](install.ps1) first. On
+Linux without `curl`, use `wget -qO-` in place of `curl -fsSL`. Linux also needs
+`unzip`, `bsdtar` or `python3`. macOS and Windows need nothing extra.
+
+1. The script asks for a profile. Open `about:profiles` in Firefox and copy the
+   **Root Directory** of the one you want. A new profile has to be opened once first.
+2. Quit Firefox. The script waits while the profile is in use.
+3. It lists what it will change. Nothing changes until you type `y`.
+4. If Firefox's own folder is protected, your system asks for permission:
+   `sudo` on Linux and macOS, a permission window for PowerShell on Windows.
+5. Open Firefox with that profile, right-click the tab strip and choose
+   **Turn on Vertical Tabs**. Looks are in `about:preferences#workspaces`.
+
+Disable Natsumi and Sidebery if you use them.
+
+### What the script does
+
+- Firefox needs a startup hook to load Sine. If it's missing, the script adds
+  Sine's `config.js` and `defaults/pref/config-prefs.js` to the Firefox folder
+  recorded in the profile. Other profiles are unaffected unless they have Sine too.
+- If the profile has no Sine, it adds version 2.3.3 in `chrome/utils` and
+  `chrome/JS`. An existing Sine is kept as it is.
+- It adds or replaces `chrome/sine-mods/sine-workspaces` and that one entry in
+  `mods.json`. Your workspaces, rules, look, other mods and `chrome` files stay.
+  Foxfold is turned back on if you had disabled it in Sine.
+- The previous mod and `mods.json` go to `foxfold-backups/` in the profile. To
+  go back, quit Firefox and move them into `chrome/sine-mods`.
+- It asks Firefox to rebuild its startup cache at the next start.
+
+These are the steps of Sine's [manual installation](https://github.com/sineorg/docs/blob/main/src/installation.md).
+Sine's own installer is a window without a command-line mode, so the script
+doesn't use it. Sine's files come from its GitHub releases and must match the
+SHA-256 digests in the script. Foxfold comes from this repository's `main`
+branch over HTTPS. Its contents are checked for completeness, not against a digest.
+
+The script stops without changing the profile if Firefox is open, a download is
+wrong, `mods.json` is damaged, a folder is a link, or Firefox already has another
+`config.js` or script loader.
+
+### If something goes wrong
+
+- **Snap, Flatpak, Nix and Microsoft Store Firefox** can't take the hook, because
+  their program folder is read-only. Use Mozilla's build or a distribution package.
+- **macOS refuses to change Firefox**: allow your terminal in **System Settings →
+  Privacy & Security → App Management** and run the command again.
+- **Foxfold is gone after a Firefox update or reinstall**: the hook may have been
+  removed. Run the command again.
+- **Foxfold is gone after a restart**: Sine updates itself after the first starts,
+  and closing Firefox during that can leave Sine incomplete. Run the command
+  again to repair it. Those updates are Sine's own and can include prereleases.
+
+A full install with a real Firefox has only been run on Linux. The scripts
+haven't been run on macOS or Windows yet. Their [tests](tests/test_install.py)
+use fake profiles and Firefox folders. They have run on Linux only, with the
+bash version macOS ships and with PowerShell 7.
+
+## Install by hand
+
 You need `bash`, `rsync`, `jq`, `node` and `python3`. Get the files with Git
 
 ```sh
@@ -99,7 +171,8 @@ scripts depend on them:
 
 ### Without `deploy.sh`
 
-`deploy.sh` needs a Unix shell. On Windows, with Firefox closed and Sine already
+`deploy.sh` needs a Unix shell. On Windows, use the PowerShell command above. By
+hand, with Firefox closed and Sine already
 running in the profile, back up `chrome\sine-mods\mods.json` and then
 
 1. copy everything inside `mod` into `chrome\sine-mods\sine-workspaces`,

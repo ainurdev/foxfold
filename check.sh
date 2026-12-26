@@ -33,6 +33,15 @@ for f in bin/ffws bin/setup-sine tests/*.py; do
   fi
 done
 
+echo "== Shell syntax =="
+for f in install.sh deploy.sh check.sh; do
+  if bash -n "$f" 2>/tmp/sw-check.err; then
+    echo "  ok   $f"
+  else
+    echo "  FAIL $f"; sed 's/^/       /' /tmp/sw-check.err; fail=1
+  fi
+done
+
 echo "== entry script referenced in mod.entry.json exists =="
 entry=$(jq -r '.scripts.src | keys[0]' mod.entry.json)
 if [[ -f "mod/src/$entry" ]]; then
