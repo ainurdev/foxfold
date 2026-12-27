@@ -172,6 +172,9 @@
   &:has([data-super-pinned]) {
     max-height: min(34vh, calc(4 * var(--live-height) + 18px));
   }
+  &:has([data-super-bookmark]) {
+    max-height: min(42vh, calc(6 * var(--live-height) + 30px));
+  }
 }
 /* Copper puts pins before search. Match their order and let DOM order
    keep the shortcuts directly above the visible grid. */
@@ -194,6 +197,15 @@
   background: linear-gradient(105deg, color-mix(in srgb, var(--sine-fill) 17%, var(--live-base)),
     color-mix(in srgb, var(--sine-fill) 7%, var(--live-base)));
   &:hover { border-color: var(--sine-fill); }
+  /* A bookmark whose tab is closed: an empty slot that keeps its full-strength text. */
+  &[data-dormant] {
+    border-style: dashed;
+    background: color-mix(in srgb, var(--sine-fill) 5%, var(--live-base));
+    & img { opacity: .6; }
+    & strong { font-weight: 500; }
+    /* Nothing is live here, so the status keeps the caption color. */
+    & small span:last-child { color: inherit; }
+  }
   & button {
     appearance: none;
     margin: 0;

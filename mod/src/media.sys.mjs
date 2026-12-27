@@ -7,6 +7,7 @@
 // in this window while leaving its native tab and audio controls in place.
 import Store from "./store.sys.mjs";
 import { displayedIcon } from "./tab-display.sys.mjs";
+import { SuperBookmarkMenu } from "./bookmarks.sys.mjs";
 
 const labels = {
   screen: "Sharing screen",
@@ -56,7 +57,9 @@ export class TabMedia {
     this.owner = owner;
     this.host = owner.win.gBrowser.tabContainer;
     this.live = new Map();
+    // One row per shortcut, keyed by its tab or by its super-bookmark.
     this.rows = new Map();
+    this.menu = new SuperBookmarkMenu(owner);
     this.section = owner.controller.tools.element("div");
     this.section.className = "sine-live-tabs";
     this.section.setAttribute("role", "group");
@@ -73,10 +76,15 @@ export class TabMedia {
     if (type !== "TabAttrModified" || detail.changed.some(key => attributes.has(key))) {
       if (this.update(target, type === "TabClose")) return this.updateChips();
     }
-    if (type === "TabAttrModified" && this.rows.has(target) &&
-        detail.changed.some(key => key === "image" || key === "label")) {
-      this.#refreshRow(target, this.rows.get(target));
+    if (type === "TabAttrModified" && detail.changed.some(key => key === "image" || key === "label")) {
+      const key = this.rows.has(target) ? target : this.owner.controller.bookmarkOf(target);
+      if (this.rows.has(key)) this.#refreshRow(key, this.rows.get(key));
     }
+  }
+
+  // A bookmark's row outlives its tabs. Every other row belongs to one tab.
+  #tabOf(key) {
+    return key.localName ? key : this.owner.controller.bookmarkTab(key.id);
   }
 
   setMode(mode) {
@@ -85,14 +93,17 @@ export class TabMedia {
     this.#syncRows();
   }
 
-  #makeRow(tab) {
+  #makeRow(key) {
     const { controller, frame } = this.owner;
     const { tools } = controller;
+    const mark = key.localName ? null : key;
     const node = tools.element("div");
     node.className = "sine-live-row";
     const jump = tools.button("", () => {
-      if (!tab.isOpen) return;
+      const tab = this.#tabOf(key);
+      if (tab ? !tab.isOpen : !mark) return;
       if (frame.view !== "all") frame.show("all");
+      if (!tab) return void controller.openSuperBookmark(mark.id);
       controller.select(tab);
       if (tab.selected) tab.scrollIntoView({ block: "nearest" });
     });
@@ -111,61 +122,88 @@ export class TabMedia {
     badges.className = "sine-live-devices";
     jump.append(icon, text, badges);
     const mute = tools.button("", () => {
-      if (tab.isOpen && !tab.muted && this.live.get(tab)?.includes("audio")) tab.toggleMuteAudio();
+      const tab = this.#tabOf(key);
+      if (tab?.isOpen && !tab.muted && this.live.get(tab)?.includes("audio")) tab.toggleMuteAudio();
     });
     mute.setAttribute("sine-device", "audio");
-    const unpin = tools.button("", () => controller.setSuperPinned([tab], false));
+    const unpin = tools.button("", () => {
+      if (mark) this.menu.remove(mark);
+      else controller.setSuperPinned([key], false);
+    });
     unpin.className = "sine-unpin";
-    unpin.append(frame.icon("pin"));
+    unpin.append(frame.icon(mark ? "bookmark" : "pin"));
     node.append(jump, mute, unpin);
+    if (mark) {
+      node.setAttribute("data-super-bookmark", "");
+      node.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.menu.open(mark, event);
+      });
+    }
+    const row = { node, jump, icon, title, workspace, status, badges, mute, unpin, mark };
     // Follow the painted image. Fallbacks and color scheme changes replace it
-    // without a TabAttrModified event.
-    const paint = () => {
-      const src = displayedIcon(tab);
+    // without a TabAttrModified event. A closed bookmark shows the icon
+    // Firefox already keeps for its page, without asking the site.
+    row.paint = () => {
+      const src = row.tab ? displayedIcon(row.tab) : "page-icon:" + mark.url;
       if (icon.getAttribute("src") !== src) icon.setAttribute("src", src);
     };
-    const observer = new this.owner.win.MutationObserver(paint);
-    if (tab.iconImage) observer.observe(tab.iconImage, { attributeFilter: ["src"] });
-    return { node, jump, paint, icon, observer, title, workspace, status, badges, mute, unpin };
+    row.observer = new this.owner.win.MutationObserver(row.paint);
+    return row;
   }
 
-  #refreshRow(tab, row) {
-    const devices = this.live.get(tab) || silent;
-    const pinned = this.owner.controller.superPins.has(tab);
+  #refreshRow(key, row) {
+    const { controller } = this.owner;
+    const { mark } = row;
+    const tab = this.#tabOf(key);
+    if (row.tab !== tab) {
+      row.observer.disconnect();
+      row.tab = tab;
+      if (tab?.iconImage) row.observer.observe(tab.iconImage, { attributeFilter: ["src"] });
+      row.node.toggleAttribute("data-dormant", !tab);
+    }
+    const devices = (tab && this.live.get(tab)) || silent;
+    const pinned = !!mark || controller.superPins.has(tab);
     if (row.pinned !== pinned) {
       row.pinned = pinned;
       row.node.toggleAttribute("data-super-pinned", pinned);
       row.unpin.hidden = !pinned;
     }
-    const name = Store.getWorkspace(Store.getTabWorkspace(tab) || Store.defaultId)?.name || "";
-    const title = tab.label || "Untitled tab";
+    const home = tab ? Store.getTabWorkspace(tab) : mark.workspaceId;
+    const name = Store.getWorkspace(home || Store.defaultId)?.name || "";
+    const title = (mark && (mark.named || !tab) ? mark.title : tab.label) || mark?.title || "Untitled tab";
     row.paint();
     if (row.title.textContent !== title) {
       row.title.textContent = title;
       row.mute.title = "Mute playback on " + title;
       row.mute.setAttribute("aria-label", row.mute.title);
-      row.unpin.title = "Remove super-pin from " + title;
+      row.unpin.title = (mark ? "Remove super-bookmark " : "Remove super-pin from ") + title;
       row.unpin.setAttribute("aria-label", row.unpin.title);
     }
     if (row.workspace.textContent !== name) row.workspace.textContent = name;
-    const description = [title, name, pinned && "Super-pinned", ...devices.map(kind => labels[kind])]
+    const kind = !mark ? pinned && "Super-pinned"
+      : mark.scope === "workspace" ? "Workspace bookmark" : "Super-bookmark";
+    const idle = mark && !tab ? "Not open" : kind || "";
+    const description = [title, name, kind, mark && !tab && "Not open", ...devices.map(device => labels[device])]
       .filter(Boolean).join(" · ");
     if (row.jump.title !== description) {
       row.jump.title = description;
       row.jump.setAttribute("aria-label", description);
     }
-    if (row.devices === devices) return;
+    if (row.devices === devices && row.idle === idle) return;
     row.devices = devices;
+    row.idle = idle;
     row.mute.hidden = !devices.includes("audio");
     if (devices.length) row.node.setAttribute("sine-device", devices[0]);
     else row.node.removeAttribute("sine-device");
     row.status.textContent = devices[0] === "camera" && devices.includes("microphone")
-      ? "Camera and mic" : labels[devices[0]] || "Super-pinned";
+      ? "Camera and mic" : labels[devices[0]] || idle || "Super-pinned";
     // Audio can come and go between sentences. Leave capture badges alone.
     const capture = devices.filter(kind => kind !== "audio");
-    const key = capture.join();
-    if (row.capture === key) return;
-    row.capture = key;
+    const captured = capture.join();
+    if (row.capture === captured) return;
+    row.capture = captured;
     row.badges.replaceChildren();
     for (const kind of capture) {
       const badge = this.owner.controller.tools.element("span");
@@ -178,28 +216,37 @@ export class TabMedia {
   // Keep the original tabs in place and preserve focus on unchanged shortcuts.
   // Stable sorting keeps sources with equal priority in their original order.
   #syncRows() {
-    const pins = this.owner.controller.superPins;
-    if (!pins.size && !this.live.size && !this.rows.size) return;
-    // The preference filters automatic shortcuts only. A favorite playing
-    // audio stays in its own position with the usual speaker button.
-    const tabs = new Set(pins);
+    const { controller } = this.owner;
+    const pins = controller.superPins;
+    const marks = controller.visibleSuperBookmarks();
+    if (!pins.size && !this.live.size && !this.rows.size && !marks.length) return;
+    // Bookmarks come first, in their saved order. A tab shown by its bookmark
+    // gets no second row. The preference filters automatic shortcuts only:
+    // a favorite playing audio stays in place with the usual speaker button.
+    const keys = new Set(marks);
+    const shown = new Set(marks.map(mark => controller.bookmarkTab(mark.id)));
+    for (const tab of pins) {
+      if (!shown.has(tab)) keys.add(tab);
+    }
     if (this.mode !== "off") {
       const active = [...this.live].filter(([, devices]) => this.mode === "all" || devices[0] !== "audio");
       active.sort(([, a], [, b]) => priority.indexOf(a[0]) - priority.indexOf(b[0]));
-      for (const [tab] of active) tabs.add(tab);
+      for (const [tab] of active) {
+        if (!shown.has(tab)) keys.add(tab);
+      }
     }
-    for (const [tab, row] of this.rows) {
-      if (tabs.has(tab)) continue;
+    for (const [key, row] of this.rows) {
+      if (keys.has(key)) continue;
       row.observer.disconnect();
       row.node.remove();
-      this.rows.delete(tab);
+      this.rows.delete(key);
     }
     const first = this.section.firstChild;
     let next = first;
-    for (const tab of tabs) {
-      if (!this.rows.has(tab)) this.rows.set(tab, this.#makeRow(tab));
-      const row = this.rows.get(tab);
-      this.#refreshRow(tab, row);
+    for (const key of keys) {
+      if (!this.rows.has(key)) this.rows.set(key, this.#makeRow(key));
+      const row = this.rows.get(key);
+      this.#refreshRow(key, row);
       if (row.node !== next) this.section.insertBefore(row.node, next);
       next = row.node.nextSibling;
     }
@@ -266,6 +313,7 @@ export class TabMedia {
 
   destroy() {
     for (const type of events) this.host.removeEventListener(type, this);
+    this.menu.destroy();
     this.section.remove();
     this.section.replaceChildren();
     for (const { observer } of this.rows.values()) observer.disconnect();

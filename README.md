@@ -308,6 +308,33 @@ In **Settings → Foxfold → Live Tabs**, choose **All media** (default),
 the regular indicators. The same choices appear in the workspace
 **Appearance** menu and **Manage workspaces…**.
 
+### Super-bookmarks
+
+A super-bookmark is a super-pin that stays after its tab closes. Right-click a
+tab, open **Super-bookmark tab** and choose **Show in every workspace** or
+**Show only in** the tab's workspace. The shortcut sits above the super-pins
+with a bookmark icon. Closing the tab leaves a dashed row marked **Not open**.
+Click it to bring the page back in the bookmark's workspace and container.
+
+Right-click a bookmark for its options.
+
+- **Go to tab**, **Open** or **Open in background**, and **Close tab, keep bookmark**.
+- **Back to bookmarked page** reloads the saved address after the tab has
+  wandered. **Bookmark this page instead** saves the page the tab shows now.
+- **Rename…** sets a name. Clear it to follow the page title again.
+- **Show in every workspace** or **Show only in** one. A workspace bookmark
+  is hidden everywhere else, and its tab still appears in Live Tabs when it plays.
+- **Workspace** moves the bookmark, with its tab when open. **Container**
+  chooses where it opens. An open tab is reopened there and loses its history.
+- **Move up** and **Move down** order the shortcuts. The bookmark icon or
+  **Remove super-bookmark** removes one. Removing a closed bookmark asks first.
+
+A bookmark follows its tab to another workspace or container. A tab holds
+one bookmark, and a bookmark replaces that tab's super-pin. Only web and file
+addresses can be bookmarked. The list is `<profile>/sine-workspaces-super-bookmarks.json`,
+shared by every window and kept across redeployment. Treat it as private
+browsing data. Private windows neither show nor create super-bookmarks.
+
 ### Tab and page details
 
 Inactive vertical tabs fade their icons and titles until you hover or select
@@ -639,7 +666,7 @@ fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, Live Tabs,
-super-pins and their favicons, the ••• menu, switching motion, viewing workspaces without a tab
+super-pins and their favicons, super-bookmarks, the ••• menu, switching motion, viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new
 install and after a restart, with weather answered by the test. Four more cover

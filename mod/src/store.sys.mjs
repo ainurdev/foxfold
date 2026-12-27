@@ -42,6 +42,15 @@ const TAG_KEY = "sine-workspaces-id";
 const MANUAL_KEY = "sine-workspaces-manual";
 const TREE_KEY = "sine-workspaces-tree";
 const SUPER_PIN_KEY = "sine-workspaces-super-pin";
+const BOOKMARK_KEY = "sine-workspaces-super-bookmark";
+
+// Super-bookmarks outlive their tabs, so they live in the profile beside the
+// snapshots. They stay out of workspaces.json, whose editors replace it whole.
+const BOOKMARKS_PATH = PathUtils.join(PathUtils.profileDir, "sine-workspaces-super-bookmarks.json");
+const BOOKMARK_URL = /^(https?|file):/i;
+// Each window loads its own copy of this store. A window that saved a change
+// bumps this pref, and the others read the list from disk again.
+const BOOKMARKS_NONCE = "sine-workspaces.super-bookmarks-nonce";
 
 // Pref used purely as a cross-window "config changed" signal (Manage page bumps it).
 const NONCE_PREF = "sine-workspaces.config-nonce";
@@ -225,6 +234,7 @@ const Store = {
       }
     }
     this._config = this._normalize(raw);
+    await this._loadBookmarks();
     this._loaded = true;
     return this._config;
   },
@@ -358,6 +368,165 @@ const Store = {
   setSuperPinned(tab, enabled) {
     if (enabled) SessionStore.setCustomTabValue(tab, SUPER_PIN_KEY, "1");
     else SessionStore.deleteCustomTabValue(tab, SUPER_PIN_KEY);
+  },
+
+  // ---- super-bookmarks (profile-wide, shared by every window) -------------
+
+  _bookmarks: [],
+  _bookmarkWatchers: new Set(),
+  _bookmarkWrite: Promise.resolve(),
+  _bookmarkStamp: -1, // the nonce this copy wrote last
+  _bookmarkPref: null,
+
+  canBookmark(url) {
+    return BOOKMARK_URL.test(url || "");
+  },
+
+  // Tolerate a hand-edited file. Drop anything that could not be opened again.
+  _bookmark(raw) {
+    if (!raw || typeof raw !== "object" || !this.canBookmark(raw.url)) return null;
+    let url;
+    try {
+      url = Services.io.newURI(String(raw.url)).spec;
+    } catch {
+      return null;
+    }
+    return {
+      id: String(raw.id || crypto.randomUUID()),
+      url,
+      title: String(raw.title || "").trim().slice(0, 200) || url,
+      workspaceId: raw.workspaceId ? String(raw.workspaceId) : null,
+      userContextId: Math.max(0, parseInt(raw.userContextId, 10) || 0),
+      // "all" shows the shortcut in every workspace, "workspace" only in its own.
+      scope: raw.scope === "workspace" ? "workspace" : "all",
+      // A name the user typed. Otherwise the title follows the bookmarked page.
+      named: raw.named === true,
+    };
+  },
+
+  async _loadBookmarks() {
+    let raw = [];
+    try {
+      raw = (await IOUtils.readJSON(BOOKMARKS_PATH))?.bookmarks;
+    } catch (_e) {
+      /* no file yet */
+    }
+    const seen = new Set();
+    const next = (Array.isArray(raw) ? raw : []).map(item => this._bookmark(item))
+      .filter(item => item && !seen.has(item.id) && seen.add(item.id));
+    // Rows and menus hold these objects. Keep the ones that are still listed.
+    const known = new Map(this._bookmarks.map(item => [item.id, item]));
+    this._bookmarks = next.map(item => known.has(item.id) ? Object.assign(known.get(item.id), item) : item);
+  },
+
+  get superBookmarks() {
+    return this._bookmarks;
+  },
+
+  getSuperBookmark(id) {
+    return this._bookmarks.find(item => item.id === id) || null;
+  },
+
+  addSuperBookmark(data) {
+    const item = this._bookmark({ ...data, id: crypto.randomUUID() });
+    if (!item) return null;
+    this._bookmarks.push(item);
+    this._bookmarksChanged();
+    return item;
+  },
+
+  // Change fields of one bookmark. Unknown or invalid values are ignored.
+  updateSuperBookmark(id, changes) {
+    const item = this.getSuperBookmark(id);
+    if (!item) return null;
+    const next = this._bookmark({ ...item, ...changes, id });
+    if (!next) return null;
+    if (JSON.stringify(next) === JSON.stringify(item)) return item;
+    Object.assign(item, next);
+    this._bookmarksChanged();
+    return item;
+  },
+
+  removeSuperBookmark(id) {
+    const index = this._bookmarks.findIndex(item => item.id === id);
+    if (index < 0) return false;
+    this._bookmarks.splice(index, 1);
+    this._bookmarksChanged();
+    return true;
+  },
+
+  // Put one bookmark directly before another, or last when `before` is null.
+  moveSuperBookmark(id, before) {
+    const item = this.getSuperBookmark(id);
+    if (!item || before === id) return;
+    this._bookmarks.splice(this._bookmarks.indexOf(item), 1);
+    const index = before ? this._bookmarks.findIndex(other => other.id === before) : -1;
+    this._bookmarks.splice(index < 0 ? this._bookmarks.length : index, 0, item);
+    this._bookmarksChanged();
+  },
+
+  // Writes queue behind each other, so the newest list always lands last.
+  // Two windows changing the list at the same moment: the later write wins.
+  _bookmarksChanged() {
+    const data = { version: 1, bookmarks: JSON.parse(JSON.stringify(this._bookmarks)) };
+    this._bookmarkWrite = this._bookmarkWrite
+      .then(() => IOUtils.writeJSON(BOOKMARKS_PATH, data, { tmpPath: BOOKMARKS_PATH + ".tmp" }))
+      .then(() => {
+        this._bookmarkStamp = Services.prefs.getIntPref(BOOKMARKS_NONCE, 0) + 1;
+        Services.prefs.setIntPref(BOOKMARKS_NONCE, this._bookmarkStamp);
+      })
+      .catch(e => console.warn("[Foxfold] could not save super-bookmarks:", e));
+    this._notifyBookmarks();
+  },
+
+  _notifyBookmarks() {
+    for (const watcher of [...this._bookmarkWatchers]) {
+      try {
+        watcher();
+      } catch (e) {
+        console.warn("[Foxfold] super-bookmark listener error:", e);
+      }
+    }
+  },
+
+  // Another window saved the list. Our own pending write, if any, lands first.
+  async _bookmarksElsewhere() {
+    if (Services.prefs.getIntPref(BOOKMARKS_NONCE, 0) === this._bookmarkStamp) return;
+    await this._bookmarkWrite;
+    await this._loadBookmarks();
+    this._notifyBookmarks();
+  },
+
+  observeSuperBookmarks(callback) {
+    this._bookmarkWatchers.add(callback);
+    if (!this._bookmarkPref) {
+      this._bookmarkPref = { observe: () => this._bookmarksElsewhere() };
+      Services.prefs.addObserver(BOOKMARKS_NONCE, this._bookmarkPref);
+    }
+    return () => {
+      this._bookmarkWatchers.delete(callback);
+      if (this._bookmarkWatchers.size || !this._bookmarkPref) return;
+      Services.prefs.removeObserver(BOOKMARKS_NONCE, this._bookmarkPref);
+      this._bookmarkPref = null;
+    };
+  },
+
+  // The tab that currently stands in for a bookmark carries its id.
+  superBookmarkId(tab) {
+    try {
+      return SessionStore.getCustomTabValue(tab, BOOKMARK_KEY) || "";
+    } catch {
+      return "";
+    }
+  },
+
+  bindSuperBookmark(tab, id) {
+    try {
+      if (id) SessionStore.setCustomTabValue(tab, BOOKMARK_KEY, String(id));
+      else SessionStore.deleteCustomTabValue(tab, BOOKMARK_KEY);
+    } catch (e) {
+      console.warn("[Foxfold] bindSuperBookmark failed:", e);
+    }
   },
 
   getTabWorkspace(tab) {

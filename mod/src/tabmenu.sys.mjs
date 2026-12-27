@@ -67,6 +67,29 @@ export class WorkspaceTabMenu {
       this.controller.setSuperPinned(tabs, !tabs.every(tab => this.controller.superPins.has(tab)));
     });
     menu.before(this.superPin);
+    // A super-bookmark is a super-pin that stays after its tab closes.
+    const command = (label, action) => {
+      const item = this.doc.createXULElement("menuitem");
+      item.setAttribute("label", label);
+      item.addEventListener("command", action);
+      return item;
+    };
+    this.bookmarkMenu = this.doc.createXULElement("menu");
+    this.bookmarkMenu.id = "sine-ws-super-bookmark";
+    const kinds = this.doc.createXULElement("menupopup");
+    this.bookmarkHere = command("", () => this.controller.addSuperBookmarks(this.#targetTabs(), "workspace"));
+    kinds.append(
+      command("Show in every workspace", () => this.controller.addSuperBookmarks(this.#targetTabs(), "all")),
+      this.bookmarkHere);
+    this.bookmarkMenu.append(kinds);
+    this.bookmarkRemove = command("", () => {
+      for (const tab of this.#targetTabs()) {
+        const mark = this.controller.bookmarkOf(tab);
+        if (mark) this.controller.removeSuperBookmark(mark.id);
+      }
+    });
+    this.bookmarkRemove.id = "sine-ws-super-bookmark-remove";
+    menu.before(this.bookmarkMenu, this.bookmarkRemove);
     this.branchMenu = this.doc.createXULElement("menu");
     this.branchMenu.id = "sine-ws-branch";
     this.branchPopup = this.doc.createXULElement("menupopup");
@@ -96,7 +119,20 @@ export class WorkspaceTabMenu {
 
     const tabs = this.#targetTabs();
     const pinned = tabs.every(tab => this.controller.superPins.has(tab));
-    this.superPin.hidden = !tabs.length;
+    const marks = tabs.map(tab => this.controller.bookmarkOf(tab));
+    const marked = tabs.length > 0 && marks.every(Boolean);
+    // A bookmark already keeps its shortcut, so it needs no super-pin.
+    this.superPin.hidden = !tabs.length || marked;
+    this.bookmarkMenu.hidden = marked || !this.controller.superBookmarksAvailable ||
+      !tabs.some((tab, i) => !marks[i] && Store.canBookmark(this.controller.tools.url(tab)));
+    this.bookmarkMenu.setAttribute("label",
+      tabs.length === 1 ? "Super-bookmark tab" : `Super-bookmark ${tabs.length} tabs`);
+    const homes = new Set(tabs.map(tab => Store.getTabWorkspace(tab) || Store.defaultId));
+    this.bookmarkHere.setAttribute("label", homes.size === 1
+      ? "Show only in " + (Store.getWorkspace([...homes][0])?.name || "its workspace")
+      : "Show only in their own workspaces");
+    this.bookmarkRemove.hidden = !marked;
+    this.bookmarkRemove.setAttribute("label", tabs.length === 1 ? "Remove super-bookmark" : "Remove super-bookmarks");
     this.superPin.setAttribute("label", pinned
       ? (tabs.length === 1 ? "Remove super-pin" : "Remove super-pins")
       : (tabs.length === 1 ? "Super-pin tab" : `Super-pin ${tabs.length} tabs`));
@@ -173,6 +209,8 @@ export class WorkspaceTabMenu {
     this.rename?.remove();
     this.menu?.remove();
     this.superPin?.remove();
+    this.bookmarkMenu?.remove();
+    this.bookmarkRemove?.remove();
     this.branchMenu?.remove();
   }
 }
