@@ -14,6 +14,7 @@ import { WorkspaceFrame } from "./frame.sys.mjs";
 import { TabMedia } from "./media.sys.mjs";
 import { WorkspaceMotion } from "./motion.sys.mjs";
 import { attachPreferences } from "./preferences.sys.mjs";
+import { iconNode, imageIcon } from "./icons.sys.mjs";
 
 const STRIP_ID = "sine-workspaces-strip";
 const MENU_ID = "sine-workspaces-menu";
@@ -366,11 +367,18 @@ export class WorkspacesStrip {
       chip.setAttribute("tabindex", "0");
       if (ws.color) chip.style.setProperty("--sine-ws-color", ws.color);
 
-      const icon = this.doc.createXULElement("label");
-      icon.className = "sine-ws-chip-icon";
-      icon.setAttribute("value", ws.icon);
-      chip.append(icon);
-      this.frame.addSymbol(chip, ws.icon);
+      if (imageIcon(ws.icon)) {
+        const icon = iconNode(this.doc, ws.icon);
+        icon.classList.add("sine-ws-chip-icon");
+        icon.removeAttribute("role"); // the chip already carries the name
+        chip.append(icon);
+      } else {
+        const icon = this.doc.createXULElement("label");
+        icon.className = "sine-ws-chip-icon";
+        icon.setAttribute("value", ws.icon);
+        chip.append(icon);
+        this.frame.addSymbol(chip, ws.icon);
+      }
 
       // Tab count as a small badge at the top-right of the icon (hidden when 0).
       const badge = this.doc.createXULElement("label");

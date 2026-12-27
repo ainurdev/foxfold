@@ -434,6 +434,11 @@ place, click an icon to change it, and drag rows or use the arrows to change
 the workspace order. The first workspace receives tabs from removed
 workspaces. You can also change the tab count badge color here.
 
+The icon picker also takes a logo. **Choose image…** accepts an SVG, PNG,
+JPEG, WebP or GIF under 48 KB and stores it inside `workspaces.json`. Tick
+**Single color, follow the theme** to paint its shape in the sidebar's text
+color, like the built-in symbols.
+
 Open **Container & rules…** on a row to set the default container, add glob
 or regex patterns and reorder them. A rule can inherit the default, force
 no container or choose a different container. Paste a URL into the tester

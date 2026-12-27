@@ -262,6 +262,7 @@
     &:disabled { opacity: .35; }
   }
   & .sw-emoji { font-size: 19px; width: 32px; }
+  & .sw-icon-image { margin-top: 12px; gap: 12px; }
   & .sw-modal {
     background: var(--background-color-box, Canvas);
     color: inherit;

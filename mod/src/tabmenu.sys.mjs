@@ -10,6 +10,7 @@
 
 import Store from "./store.sys.mjs";
 import { paintName, watchTabs } from "./tab-display.sys.mjs";
+import { iconLabel } from "./icons.sys.mjs";
 
 const MENU_ID = "sine-ws-move-menu";
 
@@ -116,7 +117,7 @@ export class WorkspaceTabMenu {
       const item = this.doc.createXULElement("menuitem");
       item.setAttribute("type", "radio");
       item.setAttribute("name", "sine-ws-move");
-      item.setAttribute("label", `${ws.icon}  ${ws.name}`);
+      item.setAttribute("label", iconLabel(ws));
       if (ws.id === currentWs) item.setAttribute("checked", "true");
       item.addEventListener("command", () =>
         this.controller.moveTabsToWorkspace(tabs, ws.id)
@@ -151,7 +152,7 @@ export class WorkspaceTabMenu {
     const destinations = this.doc.createXULElement("menupopup");
     for (const ws of Store.workspaces) {
       if (ws.id !== Store.getTabWorkspace(root)) {
-        item(destinations, ws.icon + "  " + ws.name,
+        item(destinations, iconLabel(ws),
           list => this.controller.moveTabsToWorkspace(list, ws.id));
       }
     }

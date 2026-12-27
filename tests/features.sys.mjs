@@ -477,4 +477,102 @@ export async function runFeatures(win, c, strip, store) {
     store.getWorkspace("ws4").containerId = null;
     store.setLastActiveId(last);
   }
+
+  // An image as a workspace icon, kept inside the configuration.
+  const { imageIcon, iconLabel, iconFromFile } = ChromeUtils.importESModule(
+    "chrome://sine-workspaces/content/src/icons.sys.mjs"
+  );
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
+  const picture = await iconFromFile(new win.File([drawing], "logo", { type: "image/svg+xml" }));
+  const logo = await iconFromFile(new win.File([drawing], "logo.svg"), true);
+  const refused = file => iconFromFile(file).then(() => false, () => true);
+  check(picture === "data:image/svg+xml;base64," + win.btoa(drawing) && logo === "mask:" + picture &&
+    imageIcon(logo).mono && imageIcon(logo).src === picture && !imageIcon(picture).mono &&
+    await refused(new win.File(["<p>"], "page.html", { type: "text/html" })) &&
+    await refused(new win.File([new Uint8Array(48 * 1024 + 1)], "large.png", { type: "image/png" })),
+    "a small image file becomes an icon, and other files are refused");
+  check(!imageIcon("📚") && !imageIcon("data:text/html;base64,AAAA") && !imageIcon("https://example.invalid/logo.png") &&
+    !imageIcon(picture + '"), url("https://example.invalid/') &&
+    store._normalize({ workspaces: [{ id: "one", icon: logo }] }).workspaces[0].icon === logo &&
+    iconLabel({ icon: logo, name: "Docs" }) === "Docs" && iconLabel({ icon: "📚", name: "Docs" }) === "📚  Docs",
+    "only an embedded image counts as one, and plain menus show its workspace by name");
+  const config = store._config;
+  const chipIcon = icon => {
+    store._config = { ...config, workspaces: config.workspaces.map(item => item.id === "ws1" ? { ...item, icon } : item) };
+    strip.render();
+    return strip.strip.children[1].querySelector(".sine-ws-chip-icon");
+  };
+  try {
+    const drawn = chipIcon(picture);
+    check(drawn.classList.contains("sine-ws-image") && drawn.style.backgroundImage === `url("${picture}")` &&
+      !drawn.style.maskImage && !drawn.hasAttribute("role") && !drawn.parentNode.querySelector(".sine-ws-symbol") &&
+      drawn.style.width === "18px" && drawn.style.height === "18px", "a workspace chip draws an image icon");
+    const shape = chipIcon(logo);
+    check(shape.style.maskImage === `url("${picture}")` && shape.style.backgroundColor === "currentcolor" &&
+      !shape.style.backgroundImage, "a single-color image takes the text color of the look");
+  } finally {
+    store._config = config;
+    strip.render();
+  }
+  check(strip.strip.children[1].querySelector(".sine-ws-chip-icon").getAttribute("value") === config.workspaces[1].icon,
+    "an emoji icon comes back as text");
+}
+
+// Use a fully loaded page and Firefox's actual new-tab and external-link paths.
+async function checkDuplicateLinks(win, c, check, wait, base) {
+  const b = win.gBrowser;
+  const target = base + "/article";
+  const prior = b.selectedTab;
+  const open = url => win.openTrustedLinkIn(url, "tab", { relatedToCurrent: true, inBackground: false });
+  const external = url => win.browserDOMWindow.openURI(
+    Services.io.newURI(url), null, Ci.nsIBrowserDOMWindow.OPEN_DEFAULTWINDOW,
+    Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal()
+  );
+  const typed = async url => {
+    win.BrowserCommands.openTab();
+    await wait();
+    win.gURLBar.value = url;
+    win.gURLBar.handleCommand();
+  };
+  const loaded = async (url, previous = null) => {
+    for (let i = 0; i < 200; i++) {
+      if (b.selectedTab !== previous && b.selectedBrowser.currentURI.spec === url &&
+          !b.selectedBrowser.webProgress.isLoadingDocument) {
+        await wait(25);
+        return b.selectedTab;
+      }
+      await wait(20);
+    }
+    throw new Error("Duplicate test page did not load");
+  };
+  win.openTrustedLinkIn(target, "tab", { userContextId: 1, inBackground: false });
+  const inContainer = await loaded(target);
+  external(target);
+  const source = await loaded(target, inContainer);
+  check(inContainer.userContextId === 1 && source.userContextId === 0 && !c.tools.toast,
+    "external link in the workspace default ignores an open tab in another container");
+  for (const [label, send, path] of [
+    ["new tab", open, "/article"], ["Ctrl+T and address bar", typed, "/article"],
+    ["external link", external, "/article"],
+    ["redirected new tab", open, "/redirect"], ["redirected external link", external, "/redirect"],
+  ]) {
+    await send(base + path);
+    const copy = await loaded(target, source);
+    const button = c.tools.toast?.querySelector("button");
+    const r = button?.getBoundingClientRect();
+    check(copy !== source && c.tools.offerTab === copy && r?.width > 0 &&
+      win.document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button,
+      label + " shows a clickable duplicate offer for the active page");
+    c.tools.toast.lastElementChild.click();
+    win.openTrustedLinkIn(base + "/another", "current");
+    await loaded(base + "/another");
+    win.openTrustedLinkIn(target, "current");
+    await loaded(target);
+    check(!c.tools.toast, label + " does not repeat the offer on later navigation");
+    c.select(source);
+    b.removeTab(copy, { animate: false, skipSessionStore: true });
+  }
+  c.select(prior);
+  b.removeTab(source, { animate: false, skipSessionStore: true });
+  b.removeTab(inContainer, { animate: false, skipSessionStore: true });
 }
