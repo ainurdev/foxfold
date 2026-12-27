@@ -33,6 +33,15 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         const load = name => ChromeUtils.importESModule(
           "chrome://sine-workspaces/content/src/" + name + ".sys.mjs"
         );
+        // Foxfold Home and Welcome start the whole mod themselves.
+        const home = Services.env.get("SINE_WORKSPACES_HOME");
+        if (home) {
+          const { runHome } = ChromeUtils.importESModule("chrome://userscripts/content/home.sys.mjs");
+          await runHome(win, home);
+          dump("SW DONE\n");
+          Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
+          return;
+        }
         const Store = load("store").default;
         const { WorkspacesController } = load("engine");
         const { WorkspacesStrip } = load("strip");

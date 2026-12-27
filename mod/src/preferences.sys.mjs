@@ -79,6 +79,58 @@ function pinControls(el) {
   return section;
 }
 
+// Foxfold Home and Welcome. `Home` is null when the pages could not start.
+function homeControls(doc, el) {
+  let Home = null;
+  try {
+    ({ Home } = ChromeUtils.importESModule("chrome://sine/content/sine-workspaces/src/home.sys.mjs"));
+  } catch { /* The section says so below. */ }
+  const win = doc.defaultView.browsingContext.topChromeWindow;
+  const toggle = el("input", { type: "checkbox", id: "sw-home", role: "switch" });
+  toggle.addEventListener("change", () => { Home.enabled = toggle.checked; });
+  const layouts = el("fieldset", { class: "sw-home-layouts" }, el("legend", {}, "Layout"));
+  const about = {
+    lakeside: "The sky of your city, clocks and shortcuts in groups.",
+    switchboard: "A keyboard launcher for links, tabs and parked branches.",
+    journal: "Your last tab, clocks and shortcuts you can drag.",
+  };
+  for (const [id, label] of Home?.layouts || []) {
+    const radio = el("input", { type: "radio", name: "sw-home-layout", value: id });
+    radio.addEventListener("change", () => { if (radio.checked) Home.layout = id; });
+    layouts.append(el("label", {}, radio,
+      el("img", { src: "chrome://sine-workspaces/content/home/preview-" + id + ".svg", alt: "" }),
+      el("span", {}, el("strong", {}, label), el("small", {}, about[id]))));
+  }
+  const button = (id, text, press) => {
+    const node = el("button", { type: "button", id }, text);
+    node.addEventListener("click", press);
+    return node;
+  };
+  const status = el("small", { id: "sw-home-status", role: "status" });
+  const section = el("section", { class: "sw-home" }, el("h2", {}, "New Tab"),
+    el("label", {}, toggle, el("span", {}, el("strong", {}, "Open Foxfold Home in new tabs"),
+      el("small", {}, "Shortcuts can differ by workspace and container. Clocks and weather are the same in every new tab. Off keeps the New Tab you have."))),
+    status, layouts,
+    el("div", { class: "sw-home-actions" },
+      button("sw-home-open", "Open Home", () => Home.open(win)),
+      button("sw-home-places", "Clocks and weather…", () => Home.open(win, Home.URL + "#places")),
+      button("sw-home-choices", "More options…", () => Home.open(win, Home.URL + "#settings")),
+      button("sw-welcome", "Show Welcome again", () => Home.open(win, Home.WELCOME))),
+    el("small", {}, "Private windows, your homepage and startup stay as they are."));
+  const sync = () => {
+    const ready = !!Home?.available;
+    for (const node of section.querySelectorAll("input, button")) node.disabled = !ready;
+    toggle.checked = ready && Home.enabled;
+    for (const radio of layouts.querySelectorAll("input")) radio.checked = ready && radio.value === Home.layout;
+    status.textContent = !ready ? "Foxfold Home can’t run in this Firefox. Your New Tab is unchanged."
+      : Home.enabled && Home.otherOwner ? Home.otherOwner + " controls new tabs. Home waits until you turn that off."
+        : ready && !Home.chosenLayout ? "Until you pick a layout, Foxfold suggests one that suits the sidebar." : "";
+  };
+  Home?.watchers.add(sync);
+  sync();
+  return { section, sync, stop: () => Home?.watchers.delete(sync) };
+}
+
 export function attachPreferences(win, openManage) {
   const cleanups = new Set();
   const attach = doc => {
@@ -156,7 +208,9 @@ export function attachPreferences(win, openManage) {
     rounded.addEventListener("change", () => { Appearance.rounded = rounded.checked; });
     pane.append(el("header", {}, el("h1", {}, "Foxfold"), manage));
     const stopEditor = workspaceEditor(pane, el);
+    const home = homeControls(doc, el);
     pane.append(
+      home.section,
       el("p", {}, "Appearance changes apply immediately to all windows in this profile."),
       looks, palettes, paletteHint, pins, liveTabs, typography, indicators,
       el("label", { class: "corners" }, rounded,
@@ -168,7 +222,7 @@ export function attachPreferences(win, openManage) {
       const look = Appearance.value;
       const selected = { "sw-look": look, "sw-indicator": Appearance.indicator,
         "sw-palette": Appearance.palette, "sw-pins": Appearance.pinStyle, "sw-live-tabs": Appearance.liveTabs };
-      for (const radio of pane.querySelectorAll('input[type="radio"]')) {
+      for (const radio of pane.querySelectorAll('input[type="radio"]:not([name="sw-home-layout"])')) {
         radio.checked = radio.value === selected[radio.name];
       }
       for (const thumbnail of looks.querySelectorAll(".sw-preview")) {
@@ -192,12 +246,14 @@ export function attachPreferences(win, openManage) {
       specimen.dataset.sineLook = look;
       Appearance.applyStyle(specimen);
       rounded.checked = Appearance.rounded;
+      home.sync(); // the suggested layout follows the sidebar
     };
     refresh();
     const stop = Appearance.observe(refresh);
     const cleanup = () => {
       stop();
       stopEditor();
+      home.stop();
       cleanups.delete(cleanup);
       page.removeEventListener("unload", cleanup);
       nav.remove();

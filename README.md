@@ -5,7 +5,8 @@ workspaces** to Firefox's native vertical tabs. Each workspace has its own
 pins, tabs and folders. Foxfold manages tab visibility, so leave
 Sidebery disabled. The built-in appearances run without Natsumi.
 
-[Install or update](#install-or-update) · [Script API](#script-api-binffws) ·
+[Install or update](#install-or-update) ·
+[Home and Welcome](#foxfold-home-and-welcome) · [Script API](#script-api-binffws) ·
 [Develop](#develop)
 
 <picture>
@@ -509,6 +510,90 @@ Snapshots are plain JSON under `<profile>/sine-workspaces-snapshots/`.
 Treat the files as private browsing data, including any query strings in URLs.
 They survive redeployment. Snapshot controls are disabled in private windows.
 
+## Foxfold Home and Welcome
+
+Foxfold Home is an optional page for new tabs. It's off until you turn it on in
+**Settings → Foxfold → New Tab**. **Open Home** there shows it without turning
+it on. Your homepage and startup stay as they are, and private windows keep
+Firefox's own page.
+
+Pick one of three layouts. They share the same shortcuts and clocks.
+
+- **Lakeside** shows the lake under your main city's sky, by day or night. Drag
+  the slider, or the sun itself, to compare times. Shortcuts are grouped by
+  where they show. The boat, the water and the weather move a little, except with
+  your system's reduced motion setting or in a background tab.
+- **Switchboard** works from the keyboard. Press `/` to find a saved link, an
+  open tab or a parked branch, `1`–`9` to open a row and `→` to change where a
+  link shows. A board counts the links for each workspace and container, and
+  bars show daylight in your cities.
+- **Journal** starts with the tab you used last in this workspace. Drag a
+  shortcut to another part of the page, use the arrow keys or open its menu to
+  change where it shows.
+
+Until you pick one, Foxfold suggests Lakeside with Porcelain or Follow Firefox,
+Switchboard with Graphite and Journal with Copper. Your pick is separate from the
+sidebar's look. The settings on the page itself also hold its light or dark
+version and the way back to Firefox Settings.
+
+If an extension already provides your New Tab, Home waits until you disable it.
+Turning Home off gives new tabs back to whatever Firefox would show.
+
+### Shortcuts
+
+Each shortcut shows in one of four places: everywhere, in one workspace, in one
+container or only in that container inside that workspace. Home looks at its own
+tab to decide, also after you move it. If the same address is saved for several
+places that apply, it shows once, for the most specific one. Addresses keep their
+scheme, path, query and fragment, and count as different when any of them differ.
+
+Type an address or copy one from your Firefox bookmarks, which stay as they are.
+Only `http` and `https` addresses are accepted. Moves and removals can be undone.
+Shortcuts of a deleted workspace or container show nowhere. Home's settings list
+them so you can move or remove them.
+
+A shortcut opens in the container of the Home tab. Your URL rules still apply.
+Home never wakes a sleeping tab to show it.
+
+### Clocks and weather
+
+Add up to six cities or time zones, once for the whole profile. Unlike shortcuts,
+they are the same in every workspace and container. Clocks work offline
+and follow daylight saving time. Hours and temperatures use your system's format,
+and you can choose Celsius or Fahrenheit.
+
+Weather is off for every city until you tick it. Then Foxfold asks
+[Open-Meteo](https://open-meteo.com/) for the current temperature and sky, at most
+every half hour and only while Home is on screen. The request holds the listed
+coordinates of the cities you ticked. It has no cookies, account or location of
+yours, though Open-Meteo sees your IP address like any site does. Without a
+connection, Home shows the last reading for up to three hours. Open-Meteo is
+[free for non-commercial use](https://open-meteo.com/en/terms) and its data is
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+### Welcome
+
+A new install opens Welcome once, in the first normal window. Updates and
+existing profiles never show it. It helps you choose where tabs go, a look, a
+workspace and whether you want Home. Nothing changes until you finish, and
+**Skip** or Escape leaves everything as it was. If something can't be saved,
+Welcome says so and applies none of it. Each layout has its own Welcome, and
+**Style** switches between them. Open it again with **Show Welcome again** in
+Settings.
+
+### Where it's kept
+
+Shortcuts, cities and their settings are in
+`<profile>/sine-workspaces-home/home.json`, outside the mod, so updates keep them.
+The last weather readings are in `weather.json` beside it. Treat both as private
+browsing data. If `home.json` is damaged, Foxfold keeps a copy and starts empty.
+Three preferences belong to Home: `sine-workspaces.home.enabled`,
+`sine-workspaces.home.layout` (`lakeside`, `switchboard` or `journal`) and
+`sine-workspaces.welcome` (`pending` or `done`).
+
+The pages use Noto Sans and Noto Serif, included under the
+[SIL Open Font License](mod/home/fonts/OFL.txt).
+
 ## Layout
 
 ```
@@ -525,7 +610,8 @@ foxfold/
 ├── mod.entry.json      # the mods.json entry Sine reads to load this mod
 └── mod/                # deployed payload → chrome/sine-mods/sine-workspaces/
     ├── sine-chrome.manifest   # registers chrome://sine-workspaces/content/
-    ├── src/            # engine, tree, search, motion, ••• menu, snapshots, strip, preferences, routing and API
+    ├── src/            # engine, tree, search, motion, ••• menu, snapshots, strip, preferences, routing, Home's data and API
+    ├── home/           # the Foxfold Home and Welcome pages, their drawings and fonts
     ├── styles/         # base stylesheet, palettes, browser layouts and SVGs
     └── manage/         # manage page (html/js/css)
 ```
@@ -544,7 +630,11 @@ Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, Live Tabs,
 super-pins and their favicons, the ••• menu, switching motion, viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
-appearance restore. Four more starts cover the default look and saved choices.
+appearance restore. Two more starts check Foxfold Home and Welcome as a new
+install and after a restart, with weather answered by the test. Four more cover
+the default look and saved choices. `python3 tests/run-firefox.py home` runs only
+the Home part, and `node tests/home-model.mjs` checks its rules without a browser.
+`python3 tests/test_runner.py` checks that the runner puts back what it moves.
 Each run first deletes the session that the previous run left in this profile. The runner gives up when Firefox reports no new check for
 60 seconds, so a busy machine makes a run slower but doesn't fail it. When a
 check simulates sound or sharing on a new tab, wait for the tab's first page

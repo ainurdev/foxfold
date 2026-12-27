@@ -14,7 +14,7 @@ const uuid = () => Services.uuid.generateUUID().toString().slice(1, -1);
 
 function supported(url) {
   if (typeof url !== "string") return false;
-  if (/^about:(blank|newtab|home|preferences|downloads|addons|robots|license)$/.test(url)) return true;
+  if (/^about:(blank|newtab|home|foxfold|preferences|downloads|addons|robots|license)$/.test(url)) return true;
   try {
     return ["http", "https", "file"].includes(Services.io.newURI(url).scheme);
   } catch { return false; }

@@ -3,9 +3,11 @@
 
 import base64
 import configparser
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from threading import Thread, Timer
@@ -103,7 +105,7 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def run_firefox(restart=False, base_url="", look=""):
+def run_firefox(restart=False, base_url="", look="", home=""):
     command = ["/usr/bin/firefox", "-headless", "-no-remote", "-profile", str(PROFILE),
                "-purgecaches"]
     if not restart:
@@ -111,7 +113,8 @@ def run_firefox(restart=False, base_url="", look=""):
     process = subprocess.Popen(
         command,
         env={**os.environ, "SINE_WORKSPACES_TEST": str(PROFILE), "SW_DUPLICATE_URL": base_url,
-             "SINE_WORKSPACES_RESTART": "1" if restart else "0", "SINE_WORKSPACES_LOOK": look},
+             "SINE_WORKSPACES_RESTART": "1" if restart else "0", "SINE_WORKSPACES_LOOK": look,
+             "SINE_WORKSPACES_HOME": home},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
     )
     log, stalled = "", False
@@ -148,7 +151,60 @@ def run_firefox(restart=False, base_url="", look=""):
         sys.exit(log)
 
 
+# What Foxfold leaves in a profile. An empty profile is a new install.
+TRACES = [PROFILE / "chrome/sine-mods/sine-workspaces/config/workspaces.json",
+          PROFILE / "sine-workspaces-ipc", PROFILE / "sine-workspaces-snapshots", PROFILE / "sine-workspaces-home"]
+
+
+@contextmanager
+def set_aside(paths):
+    """Hide files and folders for a while, then put back exactly what was there.
+
+    Only what the block itself created is deleted: something at a path that was
+    empty before, or at one whose original sits safely in its .aside place. An
+    original that could not be moved is never touched.
+    """
+    aside = [(path, path.with_name(path.name + ".aside")) for path in paths]
+    for path, kept in aside:
+        if path.is_symlink() or os.path.lexists(kept):
+            sys.exit(f"Refusing to move {path}: it is redirected or {kept} exists")
+    absent = {path for path in paths if not os.path.lexists(path)}
+    try:
+        for path, kept in aside:
+            if path not in absent:
+                path.rename(kept)
+        yield
+    finally:
+        problems = []
+        for path, kept in aside:
+            moved = os.path.lexists(kept)
+            try:
+                if moved or path in absent:
+                    if path.is_dir() and not path.is_symlink():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink(missing_ok=True)
+                if moved:
+                    kept.rename(path)
+            except OSError as error:
+                # Go on with the others. This original stays in its .aside place.
+                problems.append(f"{path}: {error}" + (f". The original is in {kept}" if moved else ""))
+        if problems:
+            sys.exit("Could not put everything back:\n" + "\n".join(problems))
+
+
+def run_home(base_url):
+    """Foxfold Home and Welcome through the real entry script: a new install, then a restart."""
+    with set_aside(TRACES):
+        clear_session()
+        run_firefox(base_url=base_url, home="new")
+        run_firefox(restart=True, base_url=base_url, home="restart")
+
+
 def main():
+    only_home = sys.argv[1:] == ["home"]
+    if sys.argv[1:] and not only_home:
+        sys.exit("Usage: run-firefox.py [home]")
     check_profile()
     clear_session()
     # Map the test entry point and the real source directly. No Sine payload,
@@ -167,11 +223,16 @@ def main():
         )
         with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             Thread(target=server.serve_forever, daemon=True).start()
+            base_url = f"http://127.0.0.1:{server.server_port}"
             try:
-                run_firefox(restart=False, base_url=f"http://127.0.0.1:{server.server_port}")
+                if not only_home:
+                    run_firefox(restart=False, base_url=base_url)
+                    run_firefox(restart=True)
+                run_home(base_url)
             finally:
                 server.shutdown()
-        run_firefox(restart=True)
+        if only_home:
+            return
         # The run above cleared every appearance preference. Start fresh, then
         # start again with each choice the previous process saved.
         for look in (">native", "native>graphite", "graphite>copper-light", "copper-light>"):

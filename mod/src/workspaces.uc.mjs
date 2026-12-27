@@ -21,6 +21,24 @@ const { default: Api } = ChromeUtils.importESModule(
   "chrome://sine/content/sine-workspaces/src/api.sys.mjs"
 );
 
+// Foxfold Home and Welcome are optional extras. Whatever goes wrong in them,
+// workspaces must start and Firefox must keep its own New Tab. Starting here,
+// not when the window is ready, lets a restored Home tab find its page.
+let Home = null;
+try {
+  ({ Home } = ChromeUtils.importESModule("chrome://sine/content/sine-workspaces/src/home.sys.mjs"));
+  Home.start();
+} catch (e) {
+  console.error("[Foxfold] Home is unavailable:", e);
+}
+const withHome = async (step) => {
+  try {
+    if (Home) await step(Home);
+  } catch (e) {
+    console.error("[Foxfold] Home:", e);
+  }
+};
+
 (() => {
   const win = window;
   if (win.__sineWorkspaces) return;
@@ -42,6 +60,8 @@ const { default: Api } = ChromeUtils.importESModule(
 
   whenReady(async () => {
     try {
+      // Before the store writes its first file, which would look like an old user.
+      await withHome((home) => home.checkInstall());
       await Store.ensureLoaded();
 
       const controller = new WorkspacesController(win);
@@ -75,6 +95,9 @@ const { default: Api } = ChromeUtils.importESModule(
         console.error("[Foxfold] script API register failed:", e);
       }
 
+      withHome((home) => home.register(controller, Store));
+      withHome((home) => home.welcome(win));
+
       win.__sineWorkspacesAPI = { controller, strip, shortcuts, tabMenu };
       console.log(
         `[Foxfold] ready — ${Store.workspaces.length} workspaces, active=${controller.activeId}`
@@ -94,6 +117,7 @@ const { default: Api } = ChromeUtils.importESModule(
         try {
           unobserve();
           Api.unregister(controller);
+          withHome((home) => home.unregister(controller));
           shortcuts.detach();
           tabMenu.destroy();
           strip.destroy();

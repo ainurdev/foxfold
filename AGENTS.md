@@ -14,7 +14,8 @@ The website's install commands use `mod/`, `mod.entry.json` and `deploy.sh` at
 the repository root. Keep them there. The one-line installers are `install.sh`
 and `install.ps1` at the root of `main`, and `install.ps1` expects the ZIP to
 unpack to `foxfold-main`. Never ship `mod/config/`. It holds the
-user's workspaces.
+user's workspaces. Foxfold Home keeps its data in the profile's
+`sine-workspaces-home/`, because an update replaces everything else in the mod.
 
 `porcelain` (Porcelain Light) applies when no look is saved. Never write a
 default into preferences or replace a saved look, `native` included.
@@ -39,6 +40,8 @@ default into preferences or replace a saved look, `native` included.
 python3 tests/test_setup.py     # install contract, offline
 python3 tests/test_install.py   # one-line installers, offline
 node tests/tab-display.mjs      # names and icons, offline
+node tests/home-model.mjs       # Foxfold Home's rules, offline
+python3 tests/test_runner.py    # how the next one restores files, offline
 python3 tests/run-firefox.py    # native checks in headless Firefox, Linux
 ```
 

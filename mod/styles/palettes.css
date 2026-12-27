@@ -72,7 +72,7 @@
   --sw-accent: #20644f;
   --sw-active: #fff;
   --sw-touch: #d5e7db;
-  --sw-art: url("porcelain.svg");
+  --sw-art: url("chrome://sine-workspaces/content/styles/porcelain.svg");
 }
 :is(:root, .sw-palette)[data-sine-look="porcelain-dark"] {
   --sw-scheme: dark;
@@ -84,7 +84,7 @@
   --sw-accent: #9cddc3;
   --sw-active: #2b423d;
   --sw-touch: #26443c;
-  --sw-art: url("porcelain-dark.svg");
+  --sw-art: url("chrome://sine-workspaces/content/styles/porcelain-dark.svg");
 }
 
 /* Separate inks keep accents readable on both the light and dark surfaces.

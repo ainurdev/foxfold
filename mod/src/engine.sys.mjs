@@ -33,7 +33,8 @@ import { hasCaptureSession } from "./media.sys.mjs";
 // Genuine "fresh tab" pages. A bare about:blank / "" is deliberately excluded:
 // Firefox's real new tab is about:newtab/home, so a bare about:blank with no
 // typed URL is a special trusted tab (e.g. Customize Toolbar) we must not touch.
-const NEWTAB = new Set(["about:newtab", "about:home", "chrome://browser/content/blanktab.html"]);
+// Foxfold Home stays on the list while it is turned off: a tab may still show it.
+const NEWTAB = new Set(["about:newtab", "about:home", "chrome://browser/content/blanktab.html", "about:foxfold"]);
 
 export class WorkspacesController {
   constructor(win) {
@@ -165,7 +166,7 @@ export class WorkspacesController {
         const spec = location?.spec || "";
         this.tools.navigated(tab, spec);
         if (!this._pendingRule.has(tab)) return;
-        if (!spec || spec === "about:blank" || NEWTAB.has(spec)) return;
+        if (!spec || spec === "about:blank" || this.isNewTab(spec)) return;
         const pending = this._pendingRule.get(tab);
         this._pendingRule.delete(tab); // creation-only: evaluate exactly once
         if (Store.isManual(tab)) return;
@@ -209,6 +210,18 @@ export class WorkspacesController {
   // The sidebar shows a workspace while the selected page belongs to another.
   get viewing() {
     return !!this._source?.selected && this.#workspaceOf(this._source) !== this.activeId;
+  }
+
+  // Every page this window opens for a new tab: Firefox's own, Foxfold Home, an
+  // extension's, or the private page. The only place that decides this.
+  isNewTab(url) {
+    return NEWTAB.has(url) || (!!url && url === this.win.BROWSER_NEW_TAB_URL && url !== "about:blank");
+  }
+
+  // What Ctrl+T would open here. Private windows keep Firefox's private page.
+  get newTabURL() {
+    const url = this.win.BROWSER_NEW_TAB_URL;
+    return this.isNewTab(url) ? url : "about:newtab";
   }
 
   isLoaded(tab) {
@@ -476,14 +489,12 @@ export class WorkspacesController {
   // can stand in for a page Firefox has yet to restore, and an address that
   // was still loading when the tab went to sleep takes the place of its page.
   #isSleepingNewTab(tab) {
-    const isNewTab = url => NEWTAB.has(url) ||
-      (url === this.win.BROWSER_NEW_TAB_URL && url !== "about:blank");
     const url = this.tools.url(tab);
-    if (this.isLoaded(tab) || (url && url !== "about:blank" && !isNewTab(url))) return false;
+    if (this.isLoaded(tab) || (url && url !== "about:blank" && !this.isNewTab(url))) return false;
     try {
       const { entries, index, userTypedValue, userTypedClear } =
         JSON.parse(this.win.SessionStore.getTabState(tab));
-      return isNewTab((userTypedClear && userTypedValue) || entries[(index || entries.length) - 1]?.url);
+      return this.isNewTab((userTypedClear && userTypedValue) || entries[(index || entries.length) - 1]?.url);
     } catch (e) {
       console.warn("[Foxfold] unreadable session state:", e);
       return false;
@@ -503,7 +514,7 @@ export class WorkspacesController {
       // Everything else opens at the end of the workspace on view, without
       // the page's position, folder, opener or container.
       const detached = this.viewing && !this._adopt && !options.openerBrowser &&
-        (NEWTAB.has(url) || options.fromExternal ||
+        (this.isNewTab(url) || options.fromExternal ||
           !(options.relatedToCurrent ?? options.referrerInfo?.originalReferrer));
       if (detached) {
         options = { ...options, relatedToCurrent: false };
@@ -515,7 +526,7 @@ export class WorkspacesController {
           options.skipLoad || options.pinned || typeof url !== "string") {
         return add.call(browser, url, options);
       }
-      const fresh = NEWTAB.has(url);
+      const fresh = this.isNewTab(url) && url !== "about:privatebrowsing";
       if (!fresh && (!url || url === "about:blank" || /^(about|chrome|resource):/i.test(url))) {
         return add.call(browser, url, options);
       }
@@ -615,6 +626,46 @@ export class WorkspacesController {
       }, 0);
     }
     this.emit();
+  }
+
+  // Open a shortcut from Foxfold Home. In the same tab it counts as the first
+  // address typed there, so rules still apply. A new tab nests under Home like
+  // any link and keeps its container, unless that was only the workspace's
+  // default and a rule asks for another one. Never load it as the browser.
+  openLink(tab, url, where = "current") {
+    const { userContextId } = tab;
+    const triggeringPrincipal = Services.scriptSecurityManager.createNullPrincipal({ userContextId });
+    if (where === "current") {
+      tab.linkedBrowser.loadURI(Services.io.newURI(url), { triggeringPrincipal });
+      return tab;
+    }
+    const hit = Rules.match(Store.workspaces, url);
+    const guessed = this._pendingRule.get(tab)?.provisional && hit && Rules.containerFor(hit) != null;
+    const opened = this.gBrowser.addTab(url, {
+      triggeringPrincipal, openerBrowser: tab.linkedBrowser, relatedToCurrent: true,
+      userContextId: guessed ? 0 : userContextId, inBackground: where !== "tab", skipAnimation: true,
+    });
+    if (where === "tab") this.select(opened);
+    return opened;
+  }
+
+  // Go to a tab picked on Foxfold Home. Like Firefox's own "Switch to Tab", an
+  // untouched New Tab closes behind it.
+  leaveFor(home, tab) {
+    this.select(tab);
+    if (tab.selected && home !== tab && home.isOpen && !home.pinned && this._pendingRule.has(home) &&
+        !home.linkedBrowser.canGoBack && !home.linkedBrowser.userTypedValue && this.tree.branch(home).length === 1) {
+      this.gBrowser.removeTab(home, { animate: false, skipSessionStore: true });
+    }
+  }
+
+  // Show a parked branch without waking any of its pages.
+  expandParked(tab) {
+    const wsId = this.#workspaceOf(tab);
+    if (wsId !== this.activeId) this.switchTo(wsId);
+    if (tab.group?.collapsed) tab.group.collapsed = false;
+    if (this.tree.folded(tab)) this.tree.toggle(tab);
+    tab.scrollIntoView({ block: "nearest" });
   }
 
   // Late URL (e.g. typing into Ctrl+T). Only a workspace default can be
@@ -902,7 +953,7 @@ export class WorkspacesController {
   #freshTab(wsId) {
     const id = Store.getWorkspace(wsId)?.containerId;
     const userContextId = id && Containers.exists(id) ? Number(id) : 0;
-    const tab = this.#openTab("about:newtab", {
+    const tab = this.#openTab(this.newTabURL, {
       wsId, userContextId, tabIndex: Infinity, inBackground: true,
     });
     if (tab) {
@@ -956,7 +1007,7 @@ export class WorkspacesController {
   // Move a tab to another container (reopens it: back/forward history is lost).
   reopenInContainer(tab, userContextId) {
     const browser = tab.linkedBrowser;
-    const url = browser?.currentURI?.spec || browser?.userTypedValue || "about:newtab";
+    const url = browser?.currentURI?.spec || browser?.userTypedValue || this.newTabURL;
     const wsId = Store.getTabWorkspace(tab) || Store.defaultId;
     const t = this.#reopen(tab, url, { userContextId, wsId, manual: Store.isManual(tab) });
     if (t) this.#setTabHidden(t, wsId !== this.activeId);
