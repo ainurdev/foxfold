@@ -1,7 +1,8 @@
-// Native checks for super-bookmarks.
+// Native checks for super-bookmarks and for the order they share with super-pins.
 // Pages come from the runner's local server. Nothing stays in the profile.
 export async function runSuperBookmarks(win, c, strip, store) {
   const b = win.gBrowser;
+  const doc = win.document;
   const media = strip.media;
   const base = Services.env.get("SW_DUPLICATE_URL") + "/super-bookmarks/";
   const file = PathUtils.join(PathUtils.profileDir, "sine-workspaces-super-bookmarks.json");
@@ -109,10 +110,120 @@ export async function runSuperBookmarks(win, c, strip, store) {
   check(!row(second) && !store.superBookmarkId(beta) && !c.bookmarkOf(beta) && beta.isOpen && order() === "alpha",
     "removing a bookmark leaves its tab open and unmarked");
 
+  // One order for bookmarks and pins.
+  const gamma = await page("gamma");
+  const delta = await page("delta");
+  c.setSuperPinned([beta], true);
+  const [third] = c.addSuperBookmarks([gamma], "workspace");
+  c.setSuperPinned([delta], true);
+  names.set(beta, "beta").set(third, "gamma").set(delta, "delta");
+  const places = () => shown().map(key => key.localName ? store.superOrder(key) : key.order);
+  const ascending = () => places().every((place, i, all) => Number.isFinite(place) && (!i || all[i - 1] < place));
+  check(order() === "alpha beta gamma delta" && ascending(), "a new bookmark or pin joins the end of one shared list");
+
+  c.moveSuper(delta, mark);
+  check(order() === "delta alpha beta gamma", "a pin can move above a bookmark");
+  c.moveSuper(mark, third, true);
+  check(order() === "delta beta gamma alpha" && ascending(), "and a bookmark below a pin");
+
+  // Real pointer input. Firefox derives a drag's pointer events from it.
+  const middle = key => {
+    const box = row(key).jump.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  };
+  const mouse = (type, x, y) => win.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: type === "mousemove" ? 0 : 1 }, {});
+  const carry = async (from, to) => {
+    const [x, y] = middle(from), [, end] = middle(to);
+    mouse("mousedown", x, y);
+    for (let step = 1; step <= 6; step++) {
+      mouse("mousemove", x + 2, y + (end - y) * step / 6);
+      await wait(20);
+    }
+    return () => mouse("mouseup", x + 2, end);
+  };
+  const lifted = () => media.section.hasAttribute("data-reordering") ||
+    [...media.section.children].some(node => node.hasAttribute("data-dragging") || node.style.transform);
+  c.select(anchor);
+  let drop = await carry(delta, third);
+  check(row(delta).node.hasAttribute("data-dragging") && media.section.hasAttribute("data-reordering") &&
+    row(beta).node.style.transform && order() === "delta beta gamma alpha", "a dragged shortcut lifts and its neighbours step aside");
+  drop();
+  await wait(60);
+  check(order() === "beta gamma delta alpha" && !lifted() && anchor.selected && ascending(),
+    "dropping it changes the order without opening it");
+  drop = await carry(mark, beta);
+  doc.documentElement.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  check(!lifted(), "Escape puts a dragged shortcut back");
+  drop();
+  await wait(60);
+  check(order() === "beta gamma delta alpha" && anchor.selected, "and the order stays as it was");
+  row(delta).jump.click();
+  check(delta.selected, "a plain click still opens the shortcut");
+
+  const press = (key, altKey = true) => doc.activeElement.dispatchEvent(
+    new win.KeyboardEvent("keydown", { key, altKey, bubbles: true, cancelable: true }));
+  row(beta).jump.focus();
+  press("ArrowDown");
+  check(order() === "gamma beta delta alpha" && doc.activeElement === row(beta).jump,
+    "Alt+Down moves the focused shortcut one place and keeps the focus");
+  press("ArrowUp");
+  press("ArrowUp");
+  press("ArrowDown", false);
+  check(order() === "beta gamma delta alpha" && doc.activeElement === row(beta).jump,
+    "Alt+Up moves it back and stops at the top");
+
+  const popup = doc.getElementById("sine-super-bookmark-menu");
+  const menu = (key, label) => {
+    row(key).node.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    popup.hidePopup();
+    return popup.querySelector(`menuitem[label="${label}"]`);
+  };
+  const off = item => item.getAttribute("disabled") === "true";
+  const command = node => node.dispatchEvent(new win.Event("command"));
+  check(off(menu(beta, "Move up")) && off(menu(beta, "Move to top")) && !off(menu(beta, "Move down")) &&
+    off(menu(mark, "Move down")) && !off(menu(mark, "Move up")), "the menu of a pin or bookmark offers the moves it can make");
+  command(menu(mark, "Move to top"));
+  command(menu(third, "Move down"));
+  check(order() === "alpha beta delta gamma", "its commands move the shortcut");
+
+  c.switchTo("ws2");
+  check(order() === "alpha beta delta", "another workspace lists the same order without the hidden bookmark");
+  c.moveSuper(mark, beta, true);
+  c.switchTo("ws0");
+  check(order() === "beta alpha delta gamma", "a move there leaves the hidden bookmark in its place");
+
+  command(menu(delta, "Keep after closing (super-bookmark)"));
+  const kept = c.bookmarkOf(delta);
+  names.set(kept, "delta");
+  check(kept && !c.superPins.has(delta) && store.superOrder(delta) === null && order() === "beta alpha delta gamma",
+    "a pin that becomes a bookmark keeps its place");
+
+  for (let i = 0; i < 60; i++) c.moveSuper(shown()[0], shown()[1], true);
+  check(order() === "beta alpha delta gamma" && ascending(), "repeated moves never leave two shortcuts in one place");
+
+  await store._bookmarkWrite;
+  const stored = (await IOUtils.readJSON(file)).bookmarks;
+  await store._loadBookmarks();
+  c.emit();
+  check(stored.map(item => item.id).join() === [mark, kept, third].map(item => item.id).join() &&
+    stored.every(item => Number.isFinite(item.order)) && store.superOrder(beta) < mark.order &&
+    store.getSuperBookmark(mark.id) === mark && order() === "beta alpha delta gamma",
+    "bookmarks save their place in the list, and a pin saves its own on the tab");
+
+  for (const item of [...store.superBookmarks]) c.removeSuperBookmark(item.id);
+  c.setSuperPinned([beta], false);
+  await store._bookmarkWrite;
+  await IOUtils.writeJSON(file, { version: 1, bookmarks: [
+    { id: "one", url: base + "one" }, { id: "two", url: base + "two", scope: "workspace" }, { id: "three", url: "about:robots" },
+  ] });
+  await store._loadBookmarks();
+  check(store.superBookmarks.map(item => item.id + ":" + item.order + ":" + item.scope).join() === "one:1:all,two:2:workspace",
+    "a list from before ordering keeps the order it lists, without addresses that cannot be bookmarked");
+
   for (const item of [...store.superBookmarks]) c.removeSuperBookmark(item.id);
   c.switchTo(home);
   if (selected.isOpen) c.select(selected);
-  for (const tab of [anchor, beta, quiet]) close(tab);
+  for (const tab of [anchor, beta, gamma, delta, quiet]) close(tab);
   sidebar.launcherExpanded = expanded;
   // A profile that was never used has no bookmark file and no preference.
   await store._bookmarkWrite;

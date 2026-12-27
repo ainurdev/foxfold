@@ -42,6 +42,7 @@ const TAG_KEY = "sine-workspaces-id";
 const MANUAL_KEY = "sine-workspaces-manual";
 const TREE_KEY = "sine-workspaces-tree";
 const SUPER_PIN_KEY = "sine-workspaces-super-pin";
+const SUPER_ORDER_KEY = "sine-workspaces-super-order";
 const BOOKMARK_KEY = "sine-workspaces-super-bookmark";
 
 // Super-bookmarks outlive their tabs, so they live in the profile beside the
@@ -366,8 +367,27 @@ const Store = {
   },
 
   setSuperPinned(tab, enabled) {
-    if (enabled) SessionStore.setCustomTabValue(tab, SUPER_PIN_KEY, "1");
-    else SessionStore.deleteCustomTabValue(tab, SUPER_PIN_KEY);
+    if (enabled) return SessionStore.setCustomTabValue(tab, SUPER_PIN_KEY, "1");
+    SessionStore.deleteCustomTabValue(tab, SUPER_PIN_KEY);
+    SessionStore.deleteCustomTabValue(tab, SUPER_ORDER_KEY);
+  },
+
+  // A super-pin's place among the shortcuts, or null before it has one.
+  superOrder(tab) {
+    try {
+      const order = parseFloat(SessionStore.getCustomTabValue(tab, SUPER_ORDER_KEY));
+      return Number.isFinite(order) ? order : null;
+    } catch {
+      return null;
+    }
+  },
+
+  setSuperOrder(tab, order) {
+    try {
+      SessionStore.setCustomTabValue(tab, SUPER_ORDER_KEY, String(order));
+    } catch (e) {
+      console.warn("[Foxfold] setSuperOrder failed:", e);
+    }
   },
 
   // ---- super-bookmarks (profile-wide, shared by every window) -------------
@@ -401,6 +421,8 @@ const Store = {
       scope: raw.scope === "workspace" ? "workspace" : "all",
       // A name the user typed. Otherwise the title follows the bookmarked page.
       named: raw.named === true,
+      // Its place among the shortcuts, super-pins included. Lower comes first.
+      order: raw.order != null && Number.isFinite(Number(raw.order)) ? Number(raw.order) : null,
     };
   },
 
@@ -414,6 +436,13 @@ const Store = {
     const seen = new Set();
     const next = (Array.isArray(raw) ? raw : []).map(item => this._bookmark(item))
       .filter(item => item && !seen.has(item.id) && seen.add(item.id));
+    // A list from before ordering has no places saved. It keeps the order it lists.
+    let last = 0;
+    for (const item of next) {
+      item.order ??= Math.floor(last) + 1;
+      last = Math.max(last, item.order);
+    }
+    next.sort((a, b) => a.order - b.order);
     // Rows and menus hold these objects. Keep the ones that are still listed.
     const known = new Map(this._bookmarks.map(item => [item.id, item]));
     this._bookmarks = next.map(item => known.has(item.id) ? Object.assign(known.get(item.id), item) : item);
@@ -430,7 +459,9 @@ const Store = {
   addSuperBookmark(data) {
     const item = this._bookmark({ ...data, id: crypto.randomUUID() });
     if (!item) return null;
+    item.order ??= Math.floor(Math.max(0, ...this._bookmarks.map(other => other.order))) + 1;
     this._bookmarks.push(item);
+    this._bookmarks.sort((a, b) => a.order - b.order);
     this._bookmarksChanged();
     return item;
   },
@@ -441,8 +472,10 @@ const Store = {
     if (!item) return null;
     const next = this._bookmark({ ...item, ...changes, id });
     if (!next) return null;
+    next.order ??= item.order;
     if (JSON.stringify(next) === JSON.stringify(item)) return item;
     Object.assign(item, next);
+    this._bookmarks.sort((a, b) => a.order - b.order);
     this._bookmarksChanged();
     return item;
   },
@@ -455,13 +488,18 @@ const Store = {
     return true;
   },
 
-  // Put one bookmark directly before another, or last when `before` is null.
-  moveSuperBookmark(id, before) {
-    const item = this.getSuperBookmark(id);
-    if (!item || before === id) return;
-    this._bookmarks.splice(this._bookmarks.indexOf(item), 1);
-    const index = before ? this._bookmarks.findIndex(other => other.id === before) : -1;
-    this._bookmarks.splice(index < 0 ? this._bookmarks.length : index, 0, item);
+  // Give bookmarks new places among the shortcuts, as [id, order] pairs,
+  // with one write for all of them.
+  orderSuperBookmarks(places) {
+    let changed = false;
+    for (const [id, order] of places) {
+      const item = this.getSuperBookmark(id);
+      if (!item || !Number.isFinite(order) || item.order === order) continue;
+      item.order = order;
+      changed = true;
+    }
+    if (!changed) return;
+    this._bookmarks.sort((a, b) => a.order - b.order);
     this._bookmarksChanged();
   },
 

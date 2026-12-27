@@ -45,6 +45,7 @@ export class WorkspacesController {
     this.snapshots = new WorkspaceSnapshots(this);
     this.activeId = null;
     this.superPins = new Set();
+    this._superOrder = new WeakMap(); // super-pinned tab -> its place among the shortcuts
     this._startupTabs = new WeakSet(); // blank tabs Firefox opened before the workspaces existed
     this.bookmarkTabs = new Map(); // super-bookmark id -> its open tab in this window
     this._bookmarkSeen = new WeakMap(); // bound tab -> the state its bookmark last took from it
@@ -89,7 +90,7 @@ export class WorkspacesController {
     // they stay visible instead of being hidden away in the default one.
     const untagged = [];
     for (const tab of this.gBrowser.tabs) {
-      if (Store.isSuperPinned(tab)) this.superPins.add(tab);
+      if (Store.isSuperPinned(tab)) this.#pin(tab);
       this.#adoptBookmark(tab);
       const id = Store.getTabWorkspace(tab);
       if (!id) {
@@ -143,11 +144,12 @@ export class WorkspacesController {
       this._startupTabs.delete(tab);
       const adopted = this.#adoptBookmark(tab);
       const pinned = Store.isSuperPinned(tab);
-      if (this.superPins.has(tab) === pinned) {
+      const order = pinned ? Store.superOrder(tab) : null;
+      if (this.superPins.has(tab) === pinned && (order === null || order === this._superOrder.get(tab))) {
         if (adopted) this.emit();
         return;
       }
-      if (pinned) this.superPins.add(tab);
+      if (pinned) this.#pin(tab);
       else this.superPins.delete(tab);
       this.emit();
     };
@@ -279,9 +281,74 @@ export class WorkspacesController {
     for (const tab of tabs) {
       if (!tab.isOpen || tab.container !== this.gBrowser.tabContainer || this.superPins.has(tab) === enabled) continue;
       Store.setSuperPinned(tab, enabled);
-      if (enabled) this.superPins.add(tab);
+      if (enabled) this.#pin(tab);
       else this.superPins.delete(tab);
     }
+    this.emit();
+  }
+
+  // Every super-pin has a place among the shortcuts, saved on its tab. A new
+  // pin, or one from before ordering existed, takes the end.
+  #pin(tab, order = Store.superOrder(tab) ?? this.#nextSuperOrder()) {
+    this.superPins.add(tab);
+    this._superOrder.set(tab, order);
+    if (Store.superOrder(tab) !== order) Store.setSuperOrder(tab, order);
+  }
+
+  // ---- order of the shortcuts ------------------------------------------------
+  //
+  // Super-bookmarks and super-pins share one order. Each has a number, and
+  // lower comes first. Bookmarks keep theirs in the shared list, so every
+  // window agrees on it. A pin keeps its own on the tab.
+
+  // Every shortcut this window knows, in order, with the bookmarks that are
+  // hidden in this workspace.
+  #supers() {
+    const list = Store.superBookmarks.map(mark => ({ key: mark, order: mark.order }));
+    for (const tab of this.superPins) list.push({ key: tab, order: this._superOrder.get(tab) ?? 0 });
+    return list.sort((a, b) => a.order - b.order);
+  }
+
+  #nextSuperOrder() {
+    return Math.floor(Math.max(0, ...this.#supers().map(item => item.order))) + 1;
+  }
+
+  // The shortcuts this window shows now: bookmarks and pins, top to bottom.
+  // A tab shown by its bookmark gets no second row as a pin.
+  visibleSupers() {
+    const marks = new Set(this.visibleSuperBookmarks());
+    const shown = new Set([...marks].map(mark => this.bookmarkTab(mark.id)));
+    return this.#supers().map(item => item.key)
+      .filter(key => key.localName ? !shown.has(key) : marks.has(key));
+  }
+
+  // Put one shortcut directly before another, or directly after it. A move
+  // rewrites that one shortcut, with a number between its new neighbours.
+  // Once two neighbours leave no room between them, all are numbered again.
+  moveSuper(key, target, after = false) {
+    const all = this.#supers();
+    const from = all.findIndex(item => item.key === key);
+    const list = all.filter(item => item.key !== key);
+    let at = list.findIndex(item => item.key === target);
+    if (from < 0 || at < 0) return;
+    if (after) at++;
+    if (at === from) return;
+    const prev = list[at - 1]?.order;
+    const next = list[at]?.order;
+    let places;
+    if (prev === undefined) places = [[key, next - 1]];
+    else if (next === undefined) places = [[key, prev + 1]];
+    else if (next - prev > 1e-6) places = [[key, (prev + next) / 2]];
+    else {
+      list.splice(at, 0, { key });
+      places = list.map((item, index) => [item.key, index + 1]);
+    }
+    const marks = [];
+    for (const [item, order] of places) {
+      if (item.localName) this.#pin(item, order);
+      else marks.push([item.id, order]);
+    }
+    this.#quietly(() => Store.orderSuperBookmarks(marks));
     this.emit();
   }
 
@@ -412,6 +479,8 @@ export class WorkspacesController {
           workspaceId: this.#workspaceOf(tab),
           userContextId: parseInt(tab.getAttribute("usercontextid") || "0", 10),
           scope,
+          // A super-pin that becomes a bookmark stays where it is.
+          order: this.superPins.has(tab) ? this._superOrder.get(tab) : this.#nextSuperOrder(),
         });
         if (!mark) continue;
         this.#bind(tab, mark.id);
@@ -833,7 +902,7 @@ export class WorkspacesController {
       return;
     }
     if (Store.getTabWorkspace(tab)) {
-      if (Store.isSuperPinned(tab)) this.superPins.add(tab);
+      if (Store.isSuperPinned(tab)) this.#pin(tab);
       this.#adoptBookmark(tab);
       this.tree.scheduleRestore();
       this.emit();
@@ -952,7 +1021,7 @@ export class WorkspacesController {
     if (local) this.tree.replace(tab, newTab);
     if (this.superPins.has(tab)) {
       Store.setSuperPinned(newTab, true);
-      this.superPins.add(newTab);
+      this.#pin(newTab, this._superOrder.get(tab));
     }
     const mark = this.bookmarkOf(tab);
     if (mark) {

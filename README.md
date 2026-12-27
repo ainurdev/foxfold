@@ -312,7 +312,7 @@ the regular indicators. The same choices appear in the workspace
 
 A super-bookmark is a super-pin that stays after its tab closes. Right-click a
 tab, open **Super-bookmark tab** and choose **Show in every workspace** or
-**Show only in** the tab's workspace. The shortcut sits above the super-pins
+**Show only in** the tab's workspace. The shortcut joins the super-pins
 with a bookmark icon. Closing the tab leaves a dashed row marked **Not open**.
 Click it to bring the page back in the bookmark's workspace and container.
 
@@ -326,8 +326,17 @@ Right-click a bookmark for its options.
   is hidden everywhere else, and its tab still appears in Live Tabs when it plays.
 - **Workspace** moves the bookmark, with its tab when open. **Container**
   chooses where it opens. An open tab is reopened there and loses its history.
-- **Move up** and **Move down** order the shortcuts. The bookmark icon or
-  **Remove super-bookmark** removes one. Removing a closed bookmark asks first.
+- **Move up**, **Move down** and **Move to top** order the shortcuts. The
+  bookmark icon or **Remove super-bookmark** removes one. Removing a closed
+  bookmark asks first.
+
+Super-bookmarks and super-pins share one order. Drag a shortcut up or down to
+move it, or focus it and press <kbd>Alt</kbd>+<kbd>↑</kbd> or
+<kbd>Alt</kbd>+<kbd>↓</kbd>. <kbd>Esc</kbd> cancels a drag. A super-pin has
+the same **Move** commands on right-click, with **Keep after closing
+(super-bookmark)**, which keeps its place. A bookmark's place is shared by
+every window. A pin's place stays with its tab. Automatic Live Tabs follow
+below in their own order.
 
 A bookmark follows its tab to another workspace or container. A tab holds
 one bookmark, and a bookmark replaces that tab's super-pin. Only web and file
@@ -666,7 +675,8 @@ fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, Live Tabs,
-super-pins and their favicons, super-bookmarks, the ••• menu, switching motion, viewing workspaces without a tab
+super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
+viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new
 install and after a restart, with weather answered by the test. Four more cover

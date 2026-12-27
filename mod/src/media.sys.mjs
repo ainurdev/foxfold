@@ -7,7 +7,8 @@
 // in this window while leaving its native tab and audio controls in place.
 import Store from "./store.sys.mjs";
 import { displayedIcon } from "./tab-display.sys.mjs";
-import { SuperBookmarkMenu } from "./bookmarks.sys.mjs";
+import { SuperMenu } from "./bookmarks.sys.mjs";
+import { RowReorder } from "./reorder.sys.mjs";
 
 const labels = {
   screen: "Sharing screen",
@@ -59,7 +60,7 @@ export class TabMedia {
     this.live = new Map();
     // One row per shortcut, keyed by its tab or by its super-bookmark.
     this.rows = new Map();
-    this.menu = new SuperBookmarkMenu(owner);
+    this.menu = new SuperMenu(owner);
     this.section = owner.controller.tools.element("div");
     this.section.className = "sine-live-tabs";
     this.section.setAttribute("role", "group");
@@ -68,6 +69,14 @@ export class TabMedia {
     for (const type of ["click", "dblclick", "mousedown", "keydown"]) {
       this.section.addEventListener(type, e => e.stopPropagation());
     }
+    // Super-bookmarks and super-pins can be dragged into a new order, or moved
+    // with Alt+Up and Alt+Down. Automatic Live Tabs keep their own order below.
+    this.reorder = new RowReorder(owner.win, this.section, {
+      peers: () => this.#superNodes(),
+      ignore: "button:not(.sine-live-jump)",
+      move: (node, target, after) => this.#move(node, target, after),
+    });
+    this.section.addEventListener("keydown", event => this.#nudge(event));
     for (const type of events) this.host.addEventListener(type, this);
     for (const tab of owner.win.gBrowser.tabs) this.update(tab);
   }
@@ -91,6 +100,37 @@ export class TabMedia {
     if (this.mode === mode) return;
     this.mode = mode;
     this.#syncRows();
+  }
+
+  #superNodes() {
+    return [...this.section.children].filter(node => node.hasAttribute("data-super-pinned"));
+  }
+
+  #keyOf(node) {
+    for (const [key, row] of this.rows) {
+      if (row.node === node) return key;
+    }
+    return null;
+  }
+
+  #move(node, target, after) {
+    const key = this.#keyOf(node);
+    const other = this.#keyOf(target);
+    if (key && other) this.owner.controller.moveSuper(key, other, after);
+  }
+
+  #nudge(event) {
+    const step = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    const node = step && event.target.closest?.(".sine-live-row[data-super-pinned]");
+    if (!node) return;
+    event.preventDefault();
+    const peers = this.#superNodes();
+    const target = peers[peers.indexOf(node) + step];
+    if (!target) return;
+    this.#move(node, target, step > 0);
+    // Moving the row in the document drops its focus.
+    event.target.focus();
   }
 
   #makeRow(key) {
@@ -133,14 +173,14 @@ export class TabMedia {
     unpin.className = "sine-unpin";
     unpin.append(frame.icon(mark ? "bookmark" : "pin"));
     node.append(jump, mute, unpin);
-    if (mark) {
-      node.setAttribute("data-super-bookmark", "");
-      node.addEventListener("contextmenu", event => {
-        event.preventDefault();
-        event.stopPropagation();
-        this.menu.open(mark, event);
-      });
-    }
+    if (mark) node.setAttribute("data-super-bookmark", "");
+    node.addEventListener("contextmenu", event => {
+      // An automatic Live Tab is no shortcut of its own. It has no menu.
+      if (!mark && !controller.superPins.has(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.menu.open(key, event);
+    });
     const row = { node, jump, icon, title, workspace, status, badges, mute, unpin, mark };
     // Follow the painted image. Fallbacks and color scheme changes replace it
     // without a TabAttrModified event. A closed bookmark shows the icon
@@ -217,17 +257,14 @@ export class TabMedia {
   // Stable sorting keeps sources with equal priority in their original order.
   #syncRows() {
     const { controller } = this.owner;
-    const pins = controller.superPins;
-    const marks = controller.visibleSuperBookmarks();
-    if (!pins.size && !this.live.size && !this.rows.size && !marks.length) return;
-    // Bookmarks come first, in their saved order. A tab shown by its bookmark
-    // gets no second row. The preference filters automatic shortcuts only:
-    // a favorite playing audio stays in place with the usual speaker button.
-    const keys = new Set(marks);
-    const shown = new Set(marks.map(mark => controller.bookmarkTab(mark.id)));
-    for (const tab of pins) {
-      if (!shown.has(tab)) keys.add(tab);
-    }
+    const supers = controller.visibleSupers();
+    if (!this.live.size && !this.rows.size && !supers.length) return;
+    // Bookmarks and pins come first, in the order the user gave them. A tab
+    // shown by its bookmark gets no second row. The preference filters
+    // automatic shortcuts only: a favorite playing audio stays in place with
+    // the usual speaker button.
+    const keys = new Set(supers);
+    const shown = new Set(supers.map(key => this.#tabOf(key)));
     if (this.mode !== "off") {
       const active = [...this.live].filter(([, devices]) => this.mode === "all" || devices[0] !== "audio");
       active.sort(([, a], [, b]) => priority.indexOf(a[0]) - priority.indexOf(b[0]));
@@ -314,6 +351,7 @@ export class TabMedia {
   destroy() {
     for (const type of events) this.host.removeEventListener(type, this);
     this.menu.destroy();
+    this.reorder.destroy();
     this.section.remove();
     this.section.replaceChildren();
     for (const { observer } of this.rows.values()) observer.disconnect();

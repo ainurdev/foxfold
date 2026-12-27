@@ -218,6 +218,22 @@
     color: inherit;
     cursor: pointer;
   }
+  /* Reordering. The lifted row follows the pointer and the rows it passes
+     step aside. Motion is the only transition, and only when it is welcome. */
+  .sine-live-tabs[data-reordering] &:not([data-dragging]) {
+    @media (prefers-reduced-motion: no-preference) { transition: transform .14s ease-out; }
+  }
+  &[data-dragging] {
+    position: relative;
+    z-index: 1;
+    border-style: solid;
+    border-color: var(--sine-fill);
+    /* Lifted by its edge and shadow. The fill stays at the resting row's
+       lightest tint, so the captions never lose contrast while it moves. */
+    background: color-mix(in srgb, var(--sine-fill) 7%, var(--live-base));
+    box-shadow: 0 0 0 1px var(--sine-fill), 0 6px 16px #0005;
+    & button { cursor: grabbing; }
+  }
   & button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
   & .sine-unpin {
     margin-inline-start: 5px;
