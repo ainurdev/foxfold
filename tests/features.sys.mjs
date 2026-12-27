@@ -383,10 +383,10 @@ export async function runFeatures(win, c, strip, store) {
     "moving a branch out of a folder preserves the branch order and leaves the folder behind");
 
   const { WorkspacesController } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/engine.sys.mjs");
-  const openWindow = async isPrivate => {
+  const openWindow = async (isPrivate, url = "about:blank") => {
     // Closing about:privatebrowsing can abort an in-flight Firefox promo query.
     const args = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
-    args.data = "about:blank";
+    args.data = url;
     const other = win.OpenBrowserWindow({ private: isPrivate, args });
     for (let n = 0; !other.gBrowserInit?.delayedStartupFinished && n < 200; n++) await wait(25);
     const controller = new WorkspacesController(other);
@@ -444,63 +444,37 @@ export async function runFeatures(win, c, strip, store) {
       controller.win.close();
     }
   }
-}
 
-// Use a fully loaded page and Firefox's actual new-tab and external-link paths.
-async function checkDuplicateLinks(win, c, check, wait, base) {
-  const b = win.gBrowser;
-  const target = base + "/article";
-  const prior = b.selectedTab;
-  const open = url => win.openTrustedLinkIn(url, "tab", { relatedToCurrent: true, inBackground: false });
-  const external = url => win.browserDOMWindow.openURI(
-    Services.io.newURI(url), null, Ci.nsIBrowserDOMWindow.OPEN_DEFAULTWINDOW,
-    Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal()
-  );
-  const typed = async url => {
-    win.BrowserCommands.openTab();
-    await wait();
-    win.gURLBar.value = url;
-    win.gURLBar.handleCommand();
+  // Firefox opens a window's first tab before that window has a controller,
+  // so the tab cannot start in its workspace's container.
+  const last = store.getLastActiveId();
+  const first = async (wsId, url) => {
+    store.setLastActiveId(wsId);
+    const controller = await openWindow(false, url);
+    const tab = controller.gBrowser.selectedTab;
+    for (let n = 0; n < 40 && controller.gBrowser.selectedTab === tab; n++) await wait(25);
+    return [controller, tab, controller.gBrowser.selectedTab];
   };
-  const loaded = async (url, previous = null) => {
-    for (let i = 0; i < 200; i++) {
-      if (b.selectedTab !== previous && b.selectedBrowser.currentURI.spec === url &&
-          !b.selectedBrowser.webProgress.isLoadingDocument) {
-        await wait(25);
-        return b.selectedTab;
-      }
-      await wait(20);
+  const spec = tab => tab.linkedBrowser.currentURI.spec;
+  store.getWorkspace("ws4").containerId = 1;
+  const opened = [await first("ws4", "about:home"), await first("ws5", "about:home"),
+    await first("ws4", base + "/first-tab")];
+  try {
+    const [[contained, blank, swapped], [plain, home, same], [linked, link, page]] = opened;
+    for (let n = 0; n < 80 && !contained.isNewTab(spec(swapped)); n++) await wait(25);
+    check(contained.activeId === "ws4" && !blank.isOpen && swapped.userContextId === 1 && swapped.selected &&
+      contained.gBrowser.tabs.length === 1 && store.getTabWorkspace(swapped) === "ws4" && contained.isNewTab(spec(swapped)),
+      "a new window's first New Tab moves into its workspace's container");
+    check(plain.activeId === "ws5" && same === home && !home.userContextId && plain.gBrowser.tabs.length === 1,
+      "it stays as it is in a workspace without a container");
+    check(linked.activeId === "ws4" && page === link && !link.userContextId && linked.gBrowser.tabs.length === 1,
+      "a first tab opened for a page keeps the container it came with");
+  } finally {
+    for (const [controller] of opened) {
+      controller.destroy();
+      controller.win.close();
     }
-    throw new Error("Duplicate test page did not load");
-  };
-  win.openTrustedLinkIn(target, "tab", { userContextId: 1, inBackground: false });
-  const inContainer = await loaded(target);
-  external(target);
-  const source = await loaded(target, inContainer);
-  check(inContainer.userContextId === 1 && source.userContextId === 0 && !c.tools.toast,
-    "external link in the workspace default ignores an open tab in another container");
-  for (const [label, send, path] of [
-    ["new tab", open, "/article"], ["Ctrl+T and address bar", typed, "/article"],
-    ["external link", external, "/article"],
-    ["redirected new tab", open, "/redirect"], ["redirected external link", external, "/redirect"],
-  ]) {
-    await send(base + path);
-    const copy = await loaded(target, source);
-    const button = c.tools.toast?.querySelector("button");
-    const r = button?.getBoundingClientRect();
-    check(copy !== source && c.tools.offerTab === copy && r?.width > 0 &&
-      win.document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button,
-      label + " shows a clickable duplicate offer for the active page");
-    c.tools.toast.lastElementChild.click();
-    win.openTrustedLinkIn(base + "/another", "current");
-    await loaded(base + "/another");
-    win.openTrustedLinkIn(target, "current");
-    await loaded(target);
-    check(!c.tools.toast, label + " does not repeat the offer on later navigation");
-    c.select(source);
-    b.removeTab(copy, { animate: false, skipSessionStore: true });
+    store.getWorkspace("ws4").containerId = null;
+    store.setLastActiveId(last);
   }
-  c.select(prior);
-  b.removeTab(source, { animate: false, skipSessionStore: true });
-  b.removeTab(inContainer, { animate: false, skipSessionStore: true });
 }

@@ -45,6 +45,7 @@ export class WorkspacesController {
     this.snapshots = new WorkspaceSnapshots(this);
     this.activeId = null;
     this.superPins = new Set();
+    this._startupTabs = new WeakSet(); // blank tabs Firefox opened before the workspaces existed
     this.lastActiveByWs = new Map(); // wsId -> tab (remembered active tab)
     this.listeners = new Set();
     // Keep the original selection until the first real navigation, in case
@@ -84,11 +85,14 @@ export class WorkspacesController {
     // Tag any untagged tabs (fresh profile / imported session / a brand-new
     // external tab created before we wired up) into the ACTIVE workspace, so
     // they stay visible instead of being hidden away in the default one.
+    const untagged = [];
     for (const tab of this.gBrowser.tabs) {
       if (Store.isSuperPinned(tab)) this.superPins.add(tab);
       const id = Store.getTabWorkspace(tab);
-      if (!id) Store.setTabWorkspace(tab, this.activeId);
-      else if (!Store.hasWorkspace(id)) Store.setTabWorkspace(tab, Store.defaultId);
+      if (!id) {
+        Store.setTabWorkspace(tab, this.activeId);
+        untagged.push(tab);
+      } else if (!Store.hasWorkspace(id)) Store.setTabWorkspace(tab, Store.defaultId);
     }
     Store.setLastActiveId(this.activeId);
 
@@ -96,6 +100,7 @@ export class WorkspacesController {
     this.#wire();
     this.applyVisibility();
     this.emit();
+    for (const tab of untagged) this.#watchStartupTab(tab);
   }
 
   destroy() {
@@ -128,6 +133,8 @@ export class WorkspacesController {
     this._boundHandlers.grouped = (e) => this.#onTabGrouped(e.detail);
     this._boundHandlers.restore = ({ target: tab }) => {
       if (!tab.isOpen) return;
+      // A restored tab keeps the container it was saved with.
+      this._startupTabs.delete(tab);
       const pinned = Store.isSuperPinned(tab);
       if (this.superPins.has(tab) === pinned) return;
       if (pinned) this.superPins.add(tab);
@@ -165,6 +172,9 @@ export class WorkspacesController {
         if (!tab) return;
         const spec = location?.spec || "";
         this.tools.navigated(tab, spec);
+        if (spec && spec !== "about:blank" && this._startupTabs.delete(tab) && this.#isFresh(spec)) {
+          this.win.setTimeout(() => this.#containBlankTab(tab), 0);
+        }
         if (!this._pendingRule.has(tab)) return;
         if (!spec || spec === "about:blank" || this.isNewTab(spec)) return;
         const pending = this._pendingRule.get(tab);
@@ -946,6 +956,41 @@ export class WorkspacesController {
     for (const tab of list) this.#setTabHidden(tab, wsId !== this.activeId);
     this.#updateGroups();
     this.emit();
+  }
+
+  #containerOf(tab) {
+    return parseInt(tab.getAttribute("usercontextid") || "0", 10);
+  }
+
+  // A new-tab page that can live in a container. The private page cannot.
+  #isFresh(url) {
+    return this.isNewTab(url) && url !== "about:privatebrowsing";
+  }
+
+  // Firefox opens a window's first tab before its workspaces exist, so that
+  // tab has no container, and sites signed in for the workspace look signed
+  // out in it. Wait for its first page. Only a new-tab page is ours to
+  // replace: a link, a detached tab or a restored one keeps what it has.
+  #watchStartupTab(tab) {
+    if (!tab.isOpen || tab.pinned || tab.hasAttribute("pending") || this.#containerOf(tab)) return;
+    const spec = tab.linkedBrowser?.currentURI?.spec || "";
+    if (!spec || spec === "about:blank") this._startupTabs.add(tab);
+    else if (this.#isFresh(spec)) this.win.setTimeout(() => this.#containBlankTab(tab), 0);
+  }
+
+  // Swap an untouched new-tab page for one in its workspace's own container,
+  // the same tab Ctrl+T would have opened there.
+  #containBlankTab(tab) {
+    const browser = tab.linkedBrowser;
+    if (!tab.isOpen || tab.closing || tab.pinned || this.#containerOf(tab) ||
+        Store.isManual(tab) || browser?.userTypedValue || !this.#isFresh(browser?.currentURI?.spec)) return;
+    const id = Store.getWorkspace(this.#workspaceOf(tab))?.containerId;
+    if (!id || !Containers.exists(id)) return;
+    const typing = tab.selected && this.win.gURLBar?.focused;
+    const fresh = this.reopenInContainer(tab, Number(id));
+    if (!fresh) return;
+    this._pendingRule.set(fresh, { provisional: true });
+    if (typing) this.win.gURLBar.focus();
   }
 
   // Explicit insertion at the end prevents Firefox inheriting the selected

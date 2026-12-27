@@ -442,6 +442,12 @@ to see the first matching workspace, container and rule in the draft.
 Use **Save changes** on the list to apply the draft across windows or
 **Reset** to discard it. The separate bulk editor remains available.
 
+New tabs open in the workspace's default container. That includes the blank
+tab Firefox itself opens with a new window or at startup: it is swapped for
+one in the container while it still shows the new-tab page, so sites signed
+in for that workspace stay signed in. A link, a detached tab and a restored
+tab keep the container they have.
+
 ### Short names and sleeping tab icons
 
 Right-click a tab and choose **Rename tab…**. Clear the name to show the
