@@ -27,7 +27,7 @@ let pickerQuery = ""; // emoji picker search text
 let dragIndex = null; // index being dragged
 let testUrl = ""; // live rule-tester input
 
-const { EMOJIS } = ChromeUtils.importESModule(
+const { EMOJIS, iconLabel, iconNode } = ChromeUtils.importESModule(
   "chrome://sine/content/sine-workspaces/src/icons.sys.mjs"
 );
 
@@ -175,7 +175,7 @@ function updateTestResult() {
     const cid = Rules.containerFor(hit);
     const ct = containers.find((c) => c.userContextId === cid);
     const where = cid ? ` · ${ct?.name || `container ${cid}`}` : " · no container";
-    r.textContent = `→ ${ws.icon || ""} ${ws.name || ws.id}${where}`;
+    r.textContent = `→ ${iconLabel({ icon: ws.icon || "", name: ws.name || ws.id })}${where}`;
     r.className = "test-result match";
   } else {
     r.textContent = "→ no rule matches (active workspace, its default container)";
@@ -240,7 +240,7 @@ function card(ws, index) {
       pickerQuery = "";
       render();
     },
-  }, ws.icon);
+  }, iconNode(document, ws.icon, 20));
 
   const nameInput = el("input", {
     class: "name-input",

@@ -149,6 +149,8 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         await runSwitching(win, controller, strip);
         const { runMedia } = ChromeUtils.importESModule("chrome://userscripts/content/media.sys.mjs");
         await runMedia(win, controller, strip);
+        const { runSuperBookmarks } = ChromeUtils.importESModule("chrome://userscripts/content/super-bookmarks.sys.mjs");
+        await runSuperBookmarks(win, controller, strip, Store);
         const { runTreeDrag } = ChromeUtils.importESModule("chrome://userscripts/content/tree-drag.sys.mjs");
         await runTreeDrag(win, controller, strip);
         // Firefox prunes empty new-tab pages from a saved session.

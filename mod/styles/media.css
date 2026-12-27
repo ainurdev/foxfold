@@ -172,6 +172,9 @@
   &:has([data-super-pinned]) {
     max-height: min(34vh, calc(4 * var(--live-height) + 18px));
   }
+  &:has([data-super-bookmark]) {
+    max-height: min(42vh, calc(6 * var(--live-height) + 30px));
+  }
 }
 /* Copper puts pins before search. Match their order and let DOM order
    keep the shortcuts directly above the visible grid. */
@@ -194,6 +197,15 @@
   background: linear-gradient(105deg, color-mix(in srgb, var(--sine-fill) 17%, var(--live-base)),
     color-mix(in srgb, var(--sine-fill) 7%, var(--live-base)));
   &:hover { border-color: var(--sine-fill); }
+  /* A bookmark whose tab is closed: an empty slot that keeps its full-strength text. */
+  &[data-dormant] {
+    border-style: dashed;
+    background: color-mix(in srgb, var(--sine-fill) 5%, var(--live-base));
+    & img { opacity: .6; }
+    & strong { font-weight: 500; }
+    /* Nothing is live here, so the status keeps the caption color. */
+    & small span:last-child { color: inherit; }
+  }
   & button {
     appearance: none;
     margin: 0;
@@ -205,6 +217,22 @@
     font: inherit;
     color: inherit;
     cursor: pointer;
+  }
+  /* Reordering. The lifted row follows the pointer and the rows it passes
+     step aside. Motion is the only transition, and only when it is welcome. */
+  .sine-live-tabs[data-reordering] &:not([data-dragging]) {
+    @media (prefers-reduced-motion: no-preference) { transition: transform .14s ease-out; }
+  }
+  &[data-dragging] {
+    position: relative;
+    z-index: 1;
+    border-style: solid;
+    border-color: var(--sine-fill);
+    /* Lifted by its edge and shadow. The fill stays at the resting row's
+       lightest tint, so the captions never lose contrast while it moves. */
+    background: color-mix(in srgb, var(--sine-fill) 7%, var(--live-base));
+    box-shadow: 0 0 0 1px var(--sine-fill), 0 6px 16px #0005;
+    & button { cursor: grabbing; }
   }
   & button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
   & .sine-unpin {

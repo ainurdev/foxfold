@@ -3,7 +3,7 @@
 import Store from "./store.sys.mjs";
 import Containers from "./containers.sys.mjs";
 import Rules from "./rules.sys.mjs";
-import { EMOJIS } from "./icons.sys.mjs";
+import { EMOJIS, IMAGE_TYPES, iconFromFile, iconLabel, iconNode, imageIcon } from "./icons.sys.mjs";
 
 export function workspaceEditor(pane, el) {
   const page = pane.ownerDocument.defaultView;
@@ -104,7 +104,8 @@ export function workspaceEditor(pane, el) {
       name.value = ws.name;
       name.addEventListener("input", () => { ws.name = name.value; changed(); });
       const row = el("div", { class: "sw-space" }, handle,
-        button(ws.icon, () => pickIcon(ws), { class: "sw-icon-button sw-emoji", title: "Choose icon" }),
+        button(iconNode(pane.ownerDocument, ws.icon, 20), () => pickIcon(ws),
+          { class: "sw-icon-button sw-emoji", title: "Choose icon" }),
         name, icon("↑", "Move workspace up", () => move(i, i - 1), !i),
         icon("↓", "Move workspace down", () => move(i, i + 1), i === spaces.length - 1),
         button("Container & rules…", () => editRules(ws), { class: "sw-routing" }),
@@ -167,7 +168,34 @@ export function workspaceEditor(pane, el) {
     };
     search.addEventListener("input", fill);
     fill();
-    open("Choose an icon", el("div", {}, search, grid));
+    // A logo instead of an emoji. Single-color logos can take the text color
+    // of the theme, the way the built-in symbols do.
+    const current = imageIcon(ws.icon);
+    const mono = el("input", { type: "checkbox" });
+    mono.checked = !!current?.mono;
+    const file = el("input", { type: "file", accept: IMAGE_TYPES.join(","), hidden: "" });
+    const note = el("small", { role: "status" });
+    file.addEventListener("change", async () => {
+      const [picked] = file.files;
+      if (!picked) return;
+      try {
+        ws.icon = await iconFromFile(picked, mono.checked);
+        close();
+        render();
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    });
+    mono.addEventListener("change", () => {
+      const image = imageIcon(ws.icon);
+      if (!image) return;
+      ws.icon = (mono.checked ? "mask:" : "") + image.src;
+      render();
+    });
+    const upload = el("div", { class: "sw-toolbar sw-icon-image" },
+      button("Choose image…", () => file.click()), file,
+      el("label", {}, mono, "Single color, follow the theme"));
+    open("Choose an icon", el("div", {}, search, grid, upload, note));
   }
 
   function editRules(ws) {
@@ -243,7 +271,7 @@ export function workspaceEditor(pane, el) {
     }, { id: "sw-add-rule" });
     test.addEventListener("input", preview);
     draw();
-    open(ws.icon + "  " + ws.name, el("div", { class: "sw-rule-body" },
+    open(iconLabel(ws), el("div", { class: "sw-rule-body" },
       el("label", {}, "Default container", containerSelect(work)),
       el("div", { class: "sw-toolbar" }, el("strong", {}, "URL rules"), addRule),
       el("small", {}, "First match wins. Glob uses * for any text and ? for one character."),

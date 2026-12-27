@@ -26,7 +26,7 @@ import Store from "./store.sys.mjs";
 import Rules from "./rules.sys.mjs";
 import Containers from "./containers.sys.mjs";
 import { TabTree } from "./tree.sys.mjs";
-import { WorkspaceTools } from "./tools.sys.mjs";
+import { WorkspaceTools, isPrivate } from "./tools.sys.mjs";
 import { WorkspaceSnapshots } from "./snapshots.sys.mjs";
 import { hasCaptureSession } from "./media.sys.mjs";
 
@@ -45,6 +45,10 @@ export class WorkspacesController {
     this.snapshots = new WorkspaceSnapshots(this);
     this.activeId = null;
     this.superPins = new Set();
+    this._superOrder = new WeakMap(); // super-pinned tab -> its place among the shortcuts
+    this._startupTabs = new WeakSet(); // blank tabs Firefox opened before the workspaces existed
+    this.bookmarkTabs = new Map(); // super-bookmark id -> its open tab in this window
+    this._bookmarkSeen = new WeakMap(); // bound tab -> the state its bookmark last took from it
     this.lastActiveByWs = new Map(); // wsId -> tab (remembered active tab)
     this.listeners = new Set();
     // Keep the original selection until the first real navigation, in case
@@ -84,18 +88,24 @@ export class WorkspacesController {
     // Tag any untagged tabs (fresh profile / imported session / a brand-new
     // external tab created before we wired up) into the ACTIVE workspace, so
     // they stay visible instead of being hidden away in the default one.
+    const untagged = [];
     for (const tab of this.gBrowser.tabs) {
-      if (Store.isSuperPinned(tab)) this.superPins.add(tab);
+      if (Store.isSuperPinned(tab)) this.#pin(tab);
+      this.#adoptBookmark(tab);
       const id = Store.getTabWorkspace(tab);
-      if (!id) Store.setTabWorkspace(tab, this.activeId);
-      else if (!Store.hasWorkspace(id)) Store.setTabWorkspace(tab, Store.defaultId);
+      if (!id) {
+        Store.setTabWorkspace(tab, this.activeId);
+        untagged.push(tab);
+      } else if (!Store.hasWorkspace(id)) Store.setTabWorkspace(tab, Store.defaultId);
     }
     Store.setLastActiveId(this.activeId);
+    this._stopBookmarks = Store.observeSuperBookmarks(() => this.#bookmarksChanged());
 
     this.tree.init();
     this.#wire();
     this.applyVisibility();
     this.emit();
+    for (const tab of untagged) this.#watchStartupTab(tab);
   }
 
   destroy() {
@@ -110,6 +120,8 @@ export class WorkspacesController {
     c.removeEventListener("TabGrouped", this._boundHandlers.grouped);
     c.removeEventListener("SSTabRestoring", this._boundHandlers.restore);
     this.superPins.clear();
+    this._stopBookmarks?.();
+    this.bookmarkTabs.clear();
     this._restoreAddTab?.();
     this._restoreRemoveTab?.();
     this._restoreBulkClose?.();
@@ -128,9 +140,16 @@ export class WorkspacesController {
     this._boundHandlers.grouped = (e) => this.#onTabGrouped(e.detail);
     this._boundHandlers.restore = ({ target: tab }) => {
       if (!tab.isOpen) return;
+      // A restored tab keeps the container it was saved with.
+      this._startupTabs.delete(tab);
+      const adopted = this.#adoptBookmark(tab);
       const pinned = Store.isSuperPinned(tab);
-      if (this.superPins.has(tab) === pinned) return;
-      if (pinned) this.superPins.add(tab);
+      const order = pinned ? Store.superOrder(tab) : null;
+      if (this.superPins.has(tab) === pinned && (order === null || order === this._superOrder.get(tab))) {
+        if (adopted) this.emit();
+        return;
+      }
+      if (pinned) this.#pin(tab);
       else this.superPins.delete(tab);
       this.emit();
     };
@@ -165,6 +184,9 @@ export class WorkspacesController {
         if (!tab) return;
         const spec = location?.spec || "";
         this.tools.navigated(tab, spec);
+        if (spec && spec !== "about:blank" && this._startupTabs.delete(tab) && this.#isFresh(spec)) {
+          this.win.setTimeout(() => this.#containBlankTab(tab), 0);
+        }
         if (!this._pendingRule.has(tab)) return;
         if (!spec || spec === "about:blank" || this.isNewTab(spec)) return;
         const pending = this._pendingRule.get(tab);
@@ -192,6 +214,7 @@ export class WorkspacesController {
   }
 
   emit(snapshot = null) {
+    this.#followBookmarks();
     for (const cb of this.listeners) {
       try {
         cb(this, snapshot);
@@ -258,10 +281,291 @@ export class WorkspacesController {
     for (const tab of tabs) {
       if (!tab.isOpen || tab.container !== this.gBrowser.tabContainer || this.superPins.has(tab) === enabled) continue;
       Store.setSuperPinned(tab, enabled);
-      if (enabled) this.superPins.add(tab);
+      if (enabled) this.#pin(tab);
       else this.superPins.delete(tab);
     }
     this.emit();
+  }
+
+  // Every super-pin has a place among the shortcuts, saved on its tab. A new
+  // pin, or one from before ordering existed, takes the end.
+  #pin(tab, order = Store.superOrder(tab) ?? this.#nextSuperOrder()) {
+    this.superPins.add(tab);
+    this._superOrder.set(tab, order);
+    if (Store.superOrder(tab) !== order) Store.setSuperOrder(tab, order);
+  }
+
+  // ---- order of the shortcuts ------------------------------------------------
+  //
+  // Super-bookmarks and super-pins share one order. Each has a number, and
+  // lower comes first. Bookmarks keep theirs in the shared list, so every
+  // window agrees on it. A pin keeps its own on the tab.
+
+  // Every shortcut this window knows, in order, with the bookmarks that are
+  // hidden in this workspace.
+  #supers() {
+    const list = Store.superBookmarks.map(mark => ({ key: mark, order: mark.order }));
+    for (const tab of this.superPins) list.push({ key: tab, order: this._superOrder.get(tab) ?? 0 });
+    return list.sort((a, b) => a.order - b.order);
+  }
+
+  #nextSuperOrder() {
+    return Math.floor(Math.max(0, ...this.#supers().map(item => item.order))) + 1;
+  }
+
+  // The shortcuts this window shows now: bookmarks and pins, top to bottom.
+  // A tab shown by its bookmark gets no second row as a pin.
+  visibleSupers() {
+    const marks = new Set(this.visibleSuperBookmarks());
+    const shown = new Set([...marks].map(mark => this.bookmarkTab(mark.id)));
+    return this.#supers().map(item => item.key)
+      .filter(key => key.localName ? !shown.has(key) : marks.has(key));
+  }
+
+  // Put one shortcut directly before another, or directly after it. A move
+  // rewrites that one shortcut, with a number between its new neighbours.
+  // Once two neighbours leave no room between them, all are numbered again.
+  moveSuper(key, target, after = false) {
+    const all = this.#supers();
+    const from = all.findIndex(item => item.key === key);
+    const list = all.filter(item => item.key !== key);
+    let at = list.findIndex(item => item.key === target);
+    if (from < 0 || at < 0) return;
+    if (after) at++;
+    if (at === from) return;
+    const prev = list[at - 1]?.order;
+    const next = list[at]?.order;
+    let places;
+    if (prev === undefined) places = [[key, next - 1]];
+    else if (next === undefined) places = [[key, prev + 1]];
+    else if (next - prev > 1e-6) places = [[key, (prev + next) / 2]];
+    else {
+      list.splice(at, 0, { key });
+      places = list.map((item, index) => [item.key, index + 1]);
+    }
+    const marks = [];
+    for (const [item, order] of places) {
+      if (item.localName) this.#pin(item, order);
+      else marks.push([item.id, order]);
+    }
+    this.#quietly(() => Store.orderSuperBookmarks(marks));
+    this.emit();
+  }
+
+  // ---- super-bookmarks ------------------------------------------------------
+  //
+  // A super-bookmark is a super-pin that outlives its tab. The list is shared
+  // by the profile. Each window binds a bookmark to at most one of its tabs,
+  // and brings a closed one back in the bookmark's workspace and container.
+
+  // Addresses from a private window must never reach the profile.
+  get superBookmarksAvailable() {
+    return !isPrivate(this.win);
+  }
+
+  // The bookmarks this window shows now, in order. A workspace bookmark shows
+  // only at home, or everywhere once its workspace is gone.
+  visibleSuperBookmarks() {
+    if (!this.superBookmarksAvailable) return [];
+    return Store.superBookmarks.filter(mark => mark.scope !== "workspace" ||
+      mark.workspaceId === this.activeId || !Store.hasWorkspace(mark.workspaceId));
+  }
+
+  bookmarkTab(id) {
+    const tab = this.bookmarkTabs.get(id);
+    return tab?.isOpen && !tab.closing ? tab : null;
+  }
+
+  bookmarkOf(tab) {
+    for (const [id, bound] of this.bookmarkTabs) {
+      if (bound === tab) return Store.getSuperBookmark(id);
+    }
+    return null;
+  }
+
+  // Session restore, undo close and duplicated tabs can all carry an id.
+  // Only one tab stands in for a bookmark, and only while it still exists.
+  #adoptBookmark(tab) {
+    const id = Store.superBookmarkId(tab);
+    if (!id) return false;
+    const bound = this.bookmarkTabs.get(id);
+    if (bound === tab) return false;
+    if (!this.superBookmarksAvailable || !Store.getSuperBookmark(id) || (bound?.isOpen && !bound.closing)) {
+      Store.bindSuperBookmark(tab, null);
+      return false;
+    }
+    this.bookmarkTabs.set(id, tab);
+    // The list may have changed while this tab was away. Start from the tab
+    // as it is, and follow only what changes from here on.
+    this._bookmarkSeen.set(tab, this.#bookmarkState(tab, Store.getSuperBookmark(id)));
+    return true;
+  }
+
+  #bind(tab, id) {
+    Store.bindSuperBookmark(tab, id);
+    this.bookmarkTabs.set(id, tab);
+    // The bookmark already keeps this shortcut in place.
+    if (this.superPins.delete(tab)) Store.setSuperPinned(tab, false);
+  }
+
+  get superBookmarks() {
+    return Store.superBookmarks;
+  }
+
+  // The title counts once the bookmarked page itself has finished loading.
+  #bookmarkState(tab, mark) {
+    const settled = !tab.hasAttribute("busy") && !tab.hasAttribute("pending") &&
+      this.tools.url(tab) === mark.url;
+    return {
+      workspaceId: this.#workspaceOf(tab),
+      userContextId: parseInt(tab.getAttribute("usercontextid") || "0", 10),
+      label: (settled && (Store.nickname(tab) || tab.label)) || null,
+    };
+  }
+
+  // A bookmark follows its tab between workspaces and containers, so a closed
+  // one reopens where its tab last lived. Its title follows the bookmarked
+  // page until the user names it. Only a change in this window counts: the
+  // same bookmark can be open in two windows, which must not argue over it.
+  #followBookmarks() {
+    if (this._quietBookmarks || !this.bookmarkTabs.size) return;
+    this.#quietly(() => {
+      for (const [id, tab] of this.bookmarkTabs) {
+        const mark = Store.getSuperBookmark(id);
+        if (!mark || !tab.isOpen || tab.closing) continue;
+        const now = this.#bookmarkState(tab, mark);
+        const seen = this._bookmarkSeen.get(tab);
+        now.label ??= seen?.label ?? null;
+        this._bookmarkSeen.set(tab, now);
+        const changes = {};
+        if (seen?.workspaceId !== now.workspaceId) changes.workspaceId = now.workspaceId;
+        if (seen?.userContextId !== now.userContextId) changes.userContextId = now.userContextId;
+        if (now.label && now.label !== seen?.label && !mark.named) changes.title = now.label;
+        if (Object.keys(changes).length) Store.updateSuperBookmark(id, changes);
+      }
+    });
+  }
+
+  // The list changed here or in another window.
+  #bookmarksChanged() {
+    for (const [id, tab] of this.bookmarkTabs) {
+      if (Store.getSuperBookmark(id)) continue;
+      this.bookmarkTabs.delete(id);
+      if (tab.isOpen) Store.bindSuperBookmark(tab, null);
+    }
+    if (!this._quietBookmarks) this.emit();
+  }
+
+  #quietly(change) {
+    const before = this._quietBookmarks;
+    this._quietBookmarks = true;
+    try {
+      return change();
+    } finally {
+      this._quietBookmarks = before;
+    }
+  }
+
+  // `scope` is "all" for every workspace or "workspace" for the tab's own.
+  addSuperBookmarks(tabs, scope = "all") {
+    if (!this.superBookmarksAvailable) return [];
+    const added = this.#quietly(() => {
+      const list = [];
+      for (const tab of tabs) {
+        if (!tab.isOpen || tab.container !== this.gBrowser.tabContainer || this.bookmarkOf(tab)) continue;
+        const mark = Store.addSuperBookmark({
+          url: this.tools.url(tab),
+          title: Store.nickname(tab) || tab.label,
+          workspaceId: this.#workspaceOf(tab),
+          userContextId: parseInt(tab.getAttribute("usercontextid") || "0", 10),
+          scope,
+          // A super-pin that becomes a bookmark stays where it is.
+          order: this.superPins.has(tab) ? this._superOrder.get(tab) : this.#nextSuperOrder(),
+        });
+        if (!mark) continue;
+        this.#bind(tab, mark.id);
+        list.push(mark);
+      }
+      return list;
+    });
+    if (added.length) this.emit();
+    return added;
+  }
+
+  removeSuperBookmark(id) {
+    Store.removeSuperBookmark(id);
+  }
+
+  // Go to a bookmark's tab, or bring it back first.
+  openSuperBookmark(id, { select = true } = {}) {
+    const mark = Store.getSuperBookmark(id);
+    if (!mark || !this.superBookmarksAvailable) return null;
+    let tab = this.bookmarkTab(id);
+    if (!tab) {
+      const wsId = Store.hasWorkspace(mark.workspaceId) ? mark.workspaceId : this.activeId;
+      const userContextId = Containers.exists(mark.userContextId) ? mark.userContextId : 0;
+      tab = this.#openTab(mark.url, {
+        wsId, manual: true, userContextId, tabIndex: Infinity, inBackground: true,
+      });
+      if (!tab) return null;
+      this.moveToWorkspaceEnd(tab);
+      this.#bind(tab, id);
+      this.#setTabHidden(tab, wsId !== this.activeId);
+    }
+    if (select) this.select(tab);
+    this.emit();
+    return tab;
+  }
+
+  // Load the bookmarked address in its tab again.
+  resetSuperBookmark(id) {
+    const mark = Store.getSuperBookmark(id);
+    const tab = this.bookmarkTab(id);
+    if (!mark || !tab) return;
+    this.select(tab);
+    tab.linkedBrowser.fixupAndLoadURIString(mark.url, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+  }
+
+  // Bookmark the page its tab shows now.
+  retargetSuperBookmark(id) {
+    const mark = Store.getSuperBookmark(id);
+    const tab = this.bookmarkTab(id);
+    if (!mark || !tab) return;
+    const url = this.tools.url(tab);
+    if (!Store.canBookmark(url)) return;
+    Store.updateSuperBookmark(id, mark.named ? { url } : { url, title: Store.nickname(tab) || tab.label });
+  }
+
+  // An empty name returns to the page title.
+  renameSuperBookmark(id, name) {
+    const title = String(name || "").trim();
+    const tab = this.bookmarkTab(id);
+    Store.updateSuperBookmark(id, title ? { title, named: true }
+      : { named: false, title: tab?.label || Store.getSuperBookmark(id)?.url });
+  }
+
+  // Take the bookmark, and its tab when open, to another workspace.
+  moveSuperBookmark(id, wsId) {
+    if (!Store.hasWorkspace(wsId)) return;
+    const tab = this.bookmarkTab(id);
+    if (tab) this.moveTabsToWorkspace([tab], wsId);
+    else Store.updateSuperBookmark(id, { workspaceId: wsId });
+  }
+
+  // An open tab is reopened in the container, which loses its history.
+  setSuperBookmarkContainer(id, userContextId) {
+    const tab = this.bookmarkTab(id);
+    if (!tab) return void Store.updateSuperBookmark(id, { userContextId });
+    if (parseInt(tab.getAttribute("usercontextid") || "0", 10) === userContextId) return;
+    this.reopenInContainer(tab, userContextId);
+    this.emit();
+  }
+
+  closeSuperBookmarkTab(id) {
+    const tab = this.bookmarkTab(id);
+    if (tab) this.gBrowser.removeTab(tab);
   }
 
   // Public, ordered (pinned-first) view of a workspace's tabs — used by shortcuts.
@@ -598,7 +902,8 @@ export class WorkspacesController {
       return;
     }
     if (Store.getTabWorkspace(tab)) {
-      if (Store.isSuperPinned(tab)) this.superPins.add(tab);
+      if (Store.isSuperPinned(tab)) this.#pin(tab);
+      this.#adoptBookmark(tab);
       this.tree.scheduleRestore();
       this.emit();
       return;
@@ -716,7 +1021,12 @@ export class WorkspacesController {
     if (local) this.tree.replace(tab, newTab);
     if (this.superPins.has(tab)) {
       Store.setSuperPinned(newTab, true);
-      this.superPins.add(newTab);
+      this.#pin(newTab, this._superOrder.get(tab));
+    }
+    const mark = this.bookmarkOf(tab);
+    if (mark) {
+      Store.bindSuperBookmark(newTab, mark.id);
+      this.bookmarkTabs.set(mark.id, newTab);
     }
     if (tab.selected) {
       this._heir = newTab;
@@ -759,6 +1069,10 @@ export class WorkspacesController {
 
   #onTabClose(tab) {
     this.superPins.delete(tab);
+    // The bookmark stays. Only its tab is gone.
+    for (const [id, bound] of this.bookmarkTabs) {
+      if (bound === tab) this.bookmarkTabs.delete(id);
+    }
     this.tree.remove(tab);
     this.lastActiveByWs.forEach((v, k) => {
       if (v === tab) this.lastActiveByWs.delete(k);
@@ -946,6 +1260,41 @@ export class WorkspacesController {
     for (const tab of list) this.#setTabHidden(tab, wsId !== this.activeId);
     this.#updateGroups();
     this.emit();
+  }
+
+  #containerOf(tab) {
+    return parseInt(tab.getAttribute("usercontextid") || "0", 10);
+  }
+
+  // A new-tab page that can live in a container. The private page cannot.
+  #isFresh(url) {
+    return this.isNewTab(url) && url !== "about:privatebrowsing";
+  }
+
+  // Firefox opens a window's first tab before its workspaces exist, so that
+  // tab has no container, and sites signed in for the workspace look signed
+  // out in it. Wait for its first page. Only a new-tab page is ours to
+  // replace: a link, a detached tab or a restored one keeps what it has.
+  #watchStartupTab(tab) {
+    if (!tab.isOpen || tab.pinned || tab.hasAttribute("pending") || this.#containerOf(tab)) return;
+    const spec = tab.linkedBrowser?.currentURI?.spec || "";
+    if (!spec || spec === "about:blank") this._startupTabs.add(tab);
+    else if (this.#isFresh(spec)) this.win.setTimeout(() => this.#containBlankTab(tab), 0);
+  }
+
+  // Swap an untouched new-tab page for one in its workspace's own container,
+  // the same tab Ctrl+T would have opened there.
+  #containBlankTab(tab) {
+    const browser = tab.linkedBrowser;
+    if (!tab.isOpen || tab.closing || tab.pinned || this.#containerOf(tab) ||
+        Store.isManual(tab) || browser?.userTypedValue || !this.#isFresh(browser?.currentURI?.spec)) return;
+    const id = Store.getWorkspace(this.#workspaceOf(tab))?.containerId;
+    if (!id || !Containers.exists(id)) return;
+    const typing = tab.selected && this.win.gURLBar?.focused;
+    const fresh = this.reopenInContainer(tab, Number(id));
+    if (!fresh) return;
+    this._pendingRule.set(fresh, { provisional: true });
+    if (typing) this.win.gURLBar.focus();
   }
 
   // Explicit insertion at the end prevents Firefox inheriting the selected

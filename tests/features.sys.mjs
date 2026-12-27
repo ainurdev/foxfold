@@ -383,10 +383,10 @@ export async function runFeatures(win, c, strip, store) {
     "moving a branch out of a folder preserves the branch order and leaves the folder behind");
 
   const { WorkspacesController } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/engine.sys.mjs");
-  const openWindow = async isPrivate => {
+  const openWindow = async (isPrivate, url = "about:blank") => {
     // Closing about:privatebrowsing can abort an in-flight Firefox promo query.
     const args = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
-    args.data = "about:blank";
+    args.data = url;
     const other = win.OpenBrowserWindow({ private: isPrivate, args });
     for (let n = 0; !other.gBrowserInit?.delayedStartupFinished && n < 200; n++) await wait(25);
     const controller = new WorkspacesController(other);
@@ -444,6 +444,78 @@ export async function runFeatures(win, c, strip, store) {
       controller.win.close();
     }
   }
+
+  // Firefox opens a window's first tab before that window has a controller,
+  // so the tab cannot start in its workspace's container.
+  const last = store.getLastActiveId();
+  const first = async (wsId, url) => {
+    store.setLastActiveId(wsId);
+    const controller = await openWindow(false, url);
+    const tab = controller.gBrowser.selectedTab;
+    for (let n = 0; n < 40 && controller.gBrowser.selectedTab === tab; n++) await wait(25);
+    return [controller, tab, controller.gBrowser.selectedTab];
+  };
+  const spec = tab => tab.linkedBrowser.currentURI.spec;
+  store.getWorkspace("ws4").containerId = 1;
+  const opened = [await first("ws4", "about:home"), await first("ws5", "about:home"),
+    await first("ws4", base + "/first-tab")];
+  try {
+    const [[contained, blank, swapped], [plain, home, same], [linked, link, page]] = opened;
+    for (let n = 0; n < 80 && !contained.isNewTab(spec(swapped)); n++) await wait(25);
+    check(contained.activeId === "ws4" && !blank.isOpen && swapped.userContextId === 1 && swapped.selected &&
+      contained.gBrowser.tabs.length === 1 && store.getTabWorkspace(swapped) === "ws4" && contained.isNewTab(spec(swapped)),
+      "a new window's first New Tab moves into its workspace's container");
+    check(plain.activeId === "ws5" && same === home && !home.userContextId && plain.gBrowser.tabs.length === 1,
+      "it stays as it is in a workspace without a container");
+    check(linked.activeId === "ws4" && page === link && !link.userContextId && linked.gBrowser.tabs.length === 1,
+      "a first tab opened for a page keeps the container it came with");
+  } finally {
+    for (const [controller] of opened) {
+      controller.destroy();
+      controller.win.close();
+    }
+    store.getWorkspace("ws4").containerId = null;
+    store.setLastActiveId(last);
+  }
+
+  // An image as a workspace icon, kept inside the configuration.
+  const { imageIcon, iconLabel, iconFromFile } = ChromeUtils.importESModule(
+    "chrome://sine-workspaces/content/src/icons.sys.mjs"
+  );
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
+  const picture = await iconFromFile(new win.File([drawing], "logo", { type: "image/svg+xml" }));
+  const logo = await iconFromFile(new win.File([drawing], "logo.svg"), true);
+  const refused = file => iconFromFile(file).then(() => false, () => true);
+  check(picture === "data:image/svg+xml;base64," + win.btoa(drawing) && logo === "mask:" + picture &&
+    imageIcon(logo).mono && imageIcon(logo).src === picture && !imageIcon(picture).mono &&
+    await refused(new win.File(["<p>"], "page.html", { type: "text/html" })) &&
+    await refused(new win.File([new Uint8Array(48 * 1024 + 1)], "large.png", { type: "image/png" })),
+    "a small image file becomes an icon, and other files are refused");
+  check(!imageIcon("📚") && !imageIcon("data:text/html;base64,AAAA") && !imageIcon("https://example.invalid/logo.png") &&
+    !imageIcon(picture + '"), url("https://example.invalid/') &&
+    store._normalize({ workspaces: [{ id: "one", icon: logo }] }).workspaces[0].icon === logo &&
+    iconLabel({ icon: logo, name: "Docs" }) === "Docs" && iconLabel({ icon: "📚", name: "Docs" }) === "📚  Docs",
+    "only an embedded image counts as one, and plain menus show its workspace by name");
+  const config = store._config;
+  const chipIcon = icon => {
+    store._config = { ...config, workspaces: config.workspaces.map(item => item.id === "ws1" ? { ...item, icon } : item) };
+    strip.render();
+    return strip.strip.children[1].querySelector(".sine-ws-chip-icon");
+  };
+  try {
+    const drawn = chipIcon(picture);
+    check(drawn.classList.contains("sine-ws-image") && drawn.style.backgroundImage === `url("${picture}")` &&
+      !drawn.style.maskImage && !drawn.hasAttribute("role") && !drawn.parentNode.querySelector(".sine-ws-symbol") &&
+      drawn.style.width === "18px" && drawn.style.height === "18px", "a workspace chip draws an image icon");
+    const shape = chipIcon(logo);
+    check(shape.style.maskImage === `url("${picture}")` && shape.style.backgroundColor === "currentcolor" &&
+      !shape.style.backgroundImage, "a single-color image takes the text color of the look");
+  } finally {
+    store._config = config;
+    strip.render();
+  }
+  check(strip.strip.children[1].querySelector(".sine-ws-chip-icon").getAttribute("value") === config.workspaces[1].icon,
+    "an emoji icon comes back as text");
 }
 
 // Use a fully loaded page and Firefox's actual new-tab and external-link paths.
