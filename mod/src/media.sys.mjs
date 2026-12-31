@@ -4,7 +4,9 @@
 //
 // Show Firefox's current media activity without opening a device, changing
 // permissions or binding a discarded browser. Live Tabs mirrors each source
-// in this window while leaving its native tab and audio controls in place.
+// in this window while leaving its native tab and audio controls in place. A tab
+// that has played audio keeps its row while quiet, until it is dismissed,
+// closed or unloaded.
 import Store from "./store.sys.mjs";
 import { displayedIcon } from "./tab-display.sys.mjs";
 import { SuperMenu } from "./bookmarks.sys.mjs";
@@ -16,10 +18,12 @@ const labels = {
   microphone: "Using microphone",
   audio: "Playing audio",
 };
-const events = ["TabAttrModified", "TabOpen", "TabClose"];
+const events = ["TabAttrModified", "TabOpen", "TabClose", "TabBrowserDiscarded"];
 const attributes = new Set(["sharing", "soundplaying", "soundplaying-scheduledremoval", "muted", "activemedia-blocked"]);
 const priority = Object.keys(labels);
 const silent = [];
+// How long a press meant for the button that Dismiss just replaced is ignored.
+const SWAP_GRACE = 500;
 
 // Firefox clears the visible sharing attribute when all tracks are paused.
 // The capture session still belongs to the page and must survive an unload.
@@ -58,6 +62,9 @@ export class TabMedia {
     this.owner = owner;
     this.host = owner.win.gBrowser.tabContainer;
     this.live = new Map();
+    // Tabs that have played audio, in the order they first did. This only keeps
+    // rows and their places. What is live now is in `live` alone.
+    this.played = new Set();
     // One row per shortcut, keyed by its tab or by its super-bookmark.
     this.rows = new Map();
     this.menu = new SuperMenu(owner);
@@ -83,9 +90,9 @@ export class TabMedia {
 
   handleEvent({ type, target, detail }) {
     if (type !== "TabAttrModified" || detail.changed.some(key => attributes.has(key))) {
-      if (this.update(target, type === "TabClose")) return this.updateChips();
+      if (this.update(target, type === "TabClose" || type === "TabBrowserDiscarded")) return this.updateChips();
     }
-    if (type === "TabAttrModified" && detail.changed.some(key => key === "image" || key === "label")) {
+    if (type === "TabAttrModified" && detail.changed.some(key => ["image", "label", "muted"].includes(key))) {
       const key = this.rows.has(target) ? target : this.owner.controller.bookmarkOf(target);
       if (this.rows.has(key)) this.#refreshRow(key, this.rows.get(key));
     }
@@ -172,7 +179,19 @@ export class TabMedia {
     });
     unpin.className = "sine-unpin";
     unpin.append(frame.icon(mark ? "bookmark" : "pin"));
-    node.append(jump, mute, unpin);
+    // Only the row goes. The tab stays open and returns here when it plays.
+    const dismiss = tools.button("", () => {
+      if (this.owner.win.performance.now() - row.offered < SWAP_GRACE) return;
+      const focused = dismiss.matches(":focus-visible");
+      const near = node.nextElementSibling || node.previousElementSibling;
+      this.played.delete(key);
+      this.#syncRows();
+      if (focused) (near?.querySelector(".sine-live-jump") || this.owner.win.gBrowser.selectedTab).focus();
+    });
+    dismiss.className = "sine-live-dismiss";
+    dismiss.hidden = true;
+    dismiss.append(frame.icon("close"));
+    node.append(jump, mute, dismiss, unpin);
     if (mark) node.setAttribute("data-super-bookmark", "");
     node.addEventListener("contextmenu", event => {
       // An automatic Live Tab is no shortcut of its own. It has no menu.
@@ -181,7 +200,7 @@ export class TabMedia {
       event.stopPropagation();
       this.menu.open(key, event);
     });
-    const row = { node, jump, icon, title, workspace, status, badges, mute, unpin, mark };
+    const row = { node, jump, icon, title, workspace, status, badges, mute, dismiss, unpin, mark };
     // Follow the painted image. Fallbacks and color scheme changes replace it
     // without a TabAttrModified event. A closed bookmark shows the icon
     // Firefox already keeps for its page, without asking the site.
@@ -218,14 +237,18 @@ export class TabMedia {
       row.title.textContent = title;
       row.mute.title = "Mute playback on " + title;
       row.mute.setAttribute("aria-label", row.mute.title);
+      row.dismiss.title = "Dismiss " + title + " from Live Tabs. The tab stays open.";
+      row.dismiss.setAttribute("aria-label", row.dismiss.title);
       row.unpin.title = (mark ? "Remove super-bookmark " : "Remove super-pin from ") + title;
       row.unpin.setAttribute("aria-label", row.unpin.title);
     }
     if (row.workspace.textContent !== name) row.workspace.textContent = name;
     const kind = !mark ? pinned && "Super-pinned"
       : mark.scope === "workspace" ? "Workspace bookmark" : "Super-bookmark";
-    const idle = mark && !tab ? "Not open" : kind || "";
-    const description = [title, name, kind, mark && !tab && "Not open", ...devices.map(device => labels[device])]
+    const retained = !pinned && !devices.length;
+    const quiet = retained && (tab.muted ? "Muted" : "Not playing");
+    const idle = mark && !tab ? "Not open" : kind || quiet || "";
+    const description = [title, name, kind, mark && !tab && "Not open", quiet, ...devices.map(device => labels[device])]
       .filter(Boolean).join(" · ");
     if (row.jump.title !== description) {
       row.jump.title = description;
@@ -234,7 +257,15 @@ export class TabMedia {
     if (row.devices === devices && row.idle === idle) return;
     row.devices = devices;
     row.idle = idle;
+    // The speaker and Dismiss share one place, so the title never shifts. Hand
+    // over the keyboard's focus too.
+    const { activeElement } = this.owner.win.document;
+    const swapped = activeElement === row.mute || activeElement === row.dismiss;
     row.mute.hidden = !devices.includes("audio");
+    if (row.dismiss.hidden && retained) row.offered = this.owner.win.performance.now();
+    row.dismiss.hidden = !retained;
+    row.node.toggleAttribute("data-quiet", retained);
+    if (swapped && activeElement.hidden) [row.mute, row.dismiss].find(button => !button.hidden)?.focus();
     if (devices.length) row.node.setAttribute("sine-device", devices[0]);
     else row.node.removeAttribute("sine-device");
     row.status.textContent = devices[0] === "camera" && devices.includes("microphone")
@@ -258,7 +289,7 @@ export class TabMedia {
   #syncRows() {
     const { controller } = this.owner;
     const supers = controller.visibleSupers();
-    if (!this.live.size && !this.rows.size && !supers.length) return;
+    if (!this.live.size && !this.played.size && !this.rows.size && !supers.length) return;
     // Bookmarks and pins come first, in the order the user gave them. A tab
     // shown by its bookmark gets no second row. The preference filters
     // automatic shortcuts only: a favorite playing audio stays in place with
@@ -266,9 +297,11 @@ export class TabMedia {
     const keys = new Set(supers);
     const shown = new Set(supers.map(key => this.#tabOf(key)));
     if (this.mode !== "off") {
-      const active = [...this.live].filter(([, devices]) => this.mode === "all" || devices[0] !== "audio");
-      active.sort(([, a], [, b]) => priority.indexOf(a[0]) - priority.indexOf(b[0]));
-      for (const [tab] of active) {
+      const capturing = [...this.live].filter(([, devices]) => devices[0] !== "audio");
+      capturing.sort(([, a], [, b]) => priority.indexOf(a[0]) - priority.indexOf(b[0]));
+      // Audio rows keep the place they first got, playing or not.
+      const audio = this.mode === "all" ? this.played : [];
+      for (const tab of [...capturing.map(([tab]) => tab), ...audio]) {
         if (!shown.has(tab)) keys.add(tab);
       }
     }
@@ -292,12 +325,16 @@ export class TabMedia {
     }
   }
 
-  update(tab, closing = false) {
-    const devices = closing || tab.closing ? [] : activity(tab);
+  // `gone` means the tab closed or was unloaded, which also ends its history.
+  // Returns whether any row or badge has to change.
+  update(tab, gone = false) {
+    const forgotten = gone && this.played.delete(tab);
+    const devices = gone || tab.closing ? [] : activity(tab);
     const before = this.live.get(tab) || [];
-    if (before.length === devices.length && before.every((kind, i) => kind === devices[i])) return false;
+    if (before.length === devices.length && before.every((kind, i) => kind === devices[i])) return forgotten;
     if (devices.length) this.live.set(tab, devices);
     else this.live.delete(tab);
+    if (devices.includes("audio")) this.played.add(tab);
 
     if (devices.length) tab.setAttribute("sine-media", devices.join(" "));
     else tab.removeAttribute("sine-media");
@@ -357,5 +394,6 @@ export class TabMedia {
     for (const { observer } of this.rows.values()) observer.disconnect();
     this.rows.clear();
     for (const tab of this.live.keys()) this.update(tab, true);
+    this.played.clear();
   }
 }

@@ -160,8 +160,9 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         await runAppearance(win, controller, strip);
         const { runSwitching } = ChromeUtils.importESModule("chrome://userscripts/content/switching.sys.mjs");
         await runSwitching(win, controller, strip);
-        const { runMedia } = ChromeUtils.importESModule("chrome://userscripts/content/media.sys.mjs");
+        const { runMedia, runPausedAudio } = ChromeUtils.importESModule("chrome://userscripts/content/media.sys.mjs");
         await runMedia(win, controller, strip);
+        await runPausedAudio(win, controller, strip);
         const { runSuperBookmarks } = ChromeUtils.importESModule("chrome://userscripts/content/super-bookmarks.sys.mjs");
         await runSuperBookmarks(win, controller, strip, Store);
         const { runTreeDrag } = ChromeUtils.importESModule("chrome://userscripts/content/tree-drag.sys.mjs");

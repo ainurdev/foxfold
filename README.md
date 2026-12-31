@@ -299,12 +299,22 @@ microphone and audio. Click a shortcut to reveal its original tab, even in a
 folded branch or collapsed folder. Click the speaker to mute playback without
 leaving your workspace. This keeps your microphone and camera unchanged.
 
+A tab that has played audio keeps its shortcut when you pause it, mute it or
+the audio ends, so the list doesn't jump. The row loses its live color, reads
+**Not playing** or **Muted** (narrow sidebars show this in the tooltip), and
+keeps its place when playback resumes. Its **×** takes the speaker's place and
+dismisses the shortcut only: the tab stays open and as it is, and the shortcut
+returns the next time the tab plays. Closing or unloading the tab also removes
+it. Super-pins and super-bookmarks keep their own button instead. Firefox
+forgets which tabs have played when it restarts, and a tab moved to another
+window starts over there.
+
 The list scrolls when busy and disappears when empty. A divider separates
 shortcuts from visible pins only when both are present. Collapsed sidebars
 and reading mode keep the compact tab badges.
 
 In **Settings → Foxfold → Live Tabs**, choose **All media** (default),
-**Camera, mic and screen** to omit audio-only tabs, or **Off** to keep just
+**Camera, mic and screen** to omit audio-only and paused tabs, or **Off** to keep just
 the regular indicators. The same choices appear in the workspace
 **Appearance** menu and **Manage workspaces…**.
 
@@ -682,7 +692,7 @@ fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, links clicked in web pages,
-Live Tabs, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
+Live Tabs, paused audio rows, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
 viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new

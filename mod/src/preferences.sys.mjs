@@ -194,6 +194,7 @@ export function attachPreferences(win, openManage) {
     }
     liveTabs.append(el("small", {},
       "Show shortcuts above pins across this window’s workspaces. The speaker mutes playback only. " +
+      "With All media, a tab that has played audio keeps its shortcut while paused. Click × to dismiss it. " +
       "Right-click a tab and choose Super-pin tab to keep it above these shortcuts, even with Live Tabs off. " +
       "Super-bookmark tab also keeps the shortcut after its tab closes. Right-click a bookmark for its options."));
     const specimen = el("div", { class: "sw-palette sw-specimen" }, "The quick brown fox jumps over the lazy dog. 0123456789");
