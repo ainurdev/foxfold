@@ -407,9 +407,16 @@ These settings are Firefox profile preferences, separate from `workspaces.json`.
   then searches upward. If neither exists, a fresh tab keeps the workspace
   open. Closing the last tab in the whole window follows Firefox's preference.
 - **Nested tabs** use Firefox's real tabs, including inside folders. A related
-  link opens as the first child. `Ctrl+T` makes a sibling after the current
-  branch. From a pin, the new tab goes first below the pins, outside folders.
+  link opens as the first child. So does a tab the page opens itself after a
+  plain click, with `target="_blank"`, a form or `window.open`. The page that
+  opened it is the parent, even if another tab is in front by then. Links from
+  a popup window or a sidebar open after the current branch. `Ctrl+T` makes a
+  sibling after the current branch. From a pin, the new tab goes first below the pins, outside folders.
   Explicit script positions and restores are preserved.
+  Firefox reports the address of a tab a page opened only once it loads, so a
+  URL rule then moves just that tab. If the rule also changes its container, the
+  tab is opened again there. It loses its link to the page (`window.opener`),
+  and a submitted form is requested again without its data.
 - **Branch controls** live on the arrow and the tab context menu. Dragging a
   parent in the strip carries its descendants. Closing just the parent
   promotes its children. The tree and folds follow Firefox session restore.
@@ -674,14 +681,15 @@ Reserve this profile for tests. The runner replaces its tabs with synthetic
 fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
-split panes, fullscreen, tab filters, reading mode, nested tab drops, Live Tabs,
-super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
+split panes, fullscreen, tab filters, reading mode, nested tab drops, links clicked in web pages,
+Live Tabs, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
 viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new
 install and after a restart, with weather answered by the test. Four more cover
 the default look and saved choices. `python3 tests/run-firefox.py home` runs only
-the Home part, and `node tests/home-model.mjs` checks its rules without a browser.
+the Home part, `python3 tests/run-firefox.py links` only the clicks on links in
+web pages, and `node tests/home-model.mjs` checks its rules without a browser.
 `python3 tests/test_runner.py` checks that the runner puts back what it moves.
 Each run first deletes the session that the previous run left in this profile. The runner gives up when Firefox reports no new check for
 60 seconds, so a busy machine makes a run slower but doesn't fail it. When a

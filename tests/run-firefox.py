@@ -72,11 +72,42 @@ SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <rect width="32" height="32" fill="#e8590c"/></svg>"""
 
 
+# Links that open tabs, one per 40 px row in the order links.sys.mjs lists.
+LINKS = """<!doctype html><title>loading</title><style>
+body { margin: 0 } form, iframe { display: block; margin: 0; border: 0; width: 300px }
+body > a, button, iframe { display: block; box-sizing: border-box; width: 300px; height: 40px; overflow: hidden }</style>
+<a href="target">plain</a>
+<a href="target" target="_blank">blank</a>
+<a href="target" target="_blank" rel="opener">opener</a>
+<a href="target" target="_blank" rel="noopener">noopener</a>
+<a href="target" target="_blank" rel="noreferrer">noreferrer</a>
+<button onclick="window.open('target')">script</button>
+<button onclick="window.open('target', '_blank', 'noopener')">script-noopener</button>
+<button onclick="const w = window.open(); setTimeout(() => w.location = 'target', 300)">script-late-url</button>
+<form action="target" method="post" target="_blank"><button>post</button></form>
+<button onclick="window.open()">script-blank</button>
+<button onclick="setTimeout(() => window.open('target'), 400)">script-delayed</button>
+<button onclick="window.open('page', '', 'width=500,height=700')">popup</button>
+<iframe src="//localhost:PORT/links/frame"></iframe>
+<a href="target?ruled" target="_blank">ruled</a>
+<button onclick="window.open('target?ruled')">ruled-opener</button>
+<script>onload = () => requestAnimationFrame(() => requestAnimationFrame(() => document.title = "ready"))</script>"""
+FRAME = """<!doctype html><style>body { margin: 0 } a { display: block; height: 40px }</style>
+<a href="//127.0.0.1:PORT/links/target" target="_blank">frame</a>"""
+# The opened page reports whether it has an opener, its method and its referrer.
+TARGET = """<!doctype html><script>const from = document.referrer && new URL(document.referrer);
+document.title = `got ${opener ? 1 : 0} METHOD ${!from ? "none" : from.hostname === "localhost" ? "frame" : from.pathname.split("/").pop()}`</script>"""
+
+
 class Fixture(BaseHTTPRequestHandler):
     """Local pages, a redirect and favicons for Firefox's real navigation events."""
 
     icons = {"/icons/a.svg": ("image/svg+xml", SVG), "/icons/a.png": ("image/png", PNG)}
     icon_requests = 0
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.do_GET()
 
     def do_GET(self):
         kind, body = "text/html", b"<title>Duplicate test</title>"
@@ -97,6 +128,10 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path in ("/icons/svg", "/icons/png"):
             name = self.path.removeprefix("/icons/")
             body = f'<title>{name}</title><link rel="icon" href="/icons/a.{name}">'.encode()
+        elif self.path.startswith("/links/"):
+            page = {"page": LINKS, "frame": FRAME, "target": TARGET}.get(self.path[7:].split("?")[0])
+            if page:
+                body = page.replace("PORT", str(self.server.server_port)).replace("METHOD", self.command).encode()
         self.send_header("Content-Type", kind)
         self.end_headers()
         self.wfile.write(body)
@@ -105,7 +140,7 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def run_firefox(restart=False, base_url="", look="", home=""):
+def run_firefox(restart=False, base_url="", look="", home="", only=""):
     command = ["/usr/bin/firefox", "-headless", "-no-remote", "-profile", str(PROFILE),
                "-purgecaches"]
     if not restart:
@@ -114,7 +149,7 @@ def run_firefox(restart=False, base_url="", look="", home=""):
         command,
         env={**os.environ, "SINE_WORKSPACES_TEST": str(PROFILE), "SW_DUPLICATE_URL": base_url,
              "SINE_WORKSPACES_RESTART": "1" if restart else "0", "SINE_WORKSPACES_LOOK": look,
-             "SINE_WORKSPACES_HOME": home},
+             "SINE_WORKSPACES_HOME": home, "SINE_WORKSPACES_ONLY": only},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
     )
     log, stalled = "", False
@@ -202,9 +237,9 @@ def run_home(base_url):
 
 
 def main():
-    only_home = sys.argv[1:] == ["home"]
-    if sys.argv[1:] and not only_home:
-        sys.exit("Usage: run-firefox.py [home]")
+    only = sys.argv[1] if len(sys.argv) == 2 else ""
+    if sys.argv[1:] and only not in ("home", "links"):
+        sys.exit("Usage: run-firefox.py [home|links]")
     check_profile()
     clear_session()
     # Map the test entry point and the real source directly. No Sine payload,
@@ -225,13 +260,16 @@ def main():
             Thread(target=server.serve_forever, daemon=True).start()
             base_url = f"http://127.0.0.1:{server.server_port}"
             try:
-                if not only_home:
+                if only == "links":
+                    run_firefox(base_url=base_url, only=only)
+                    return
+                if not only:
                     run_firefox(restart=False, base_url=base_url)
                     run_firefox(restart=True)
                 run_home(base_url)
             finally:
                 server.shutdown()
-        if only_home:
+        if only:
             return
         # The run above cleared every appearance preference. Start fresh, then
         # start again with each choice the previous process saved.

@@ -814,43 +814,53 @@ export class WorkspacesController {
     const browser = this.gBrowser;
     const add = browser.addTab;
     const wrapped = (url, options = {}) => {
+      // The page a tab was opened from, as Firefox reports it. A page outside
+      // this strip, such as a popup window's or a sidebar's, has no tab here,
+      // and the selected tab must not stand in for it.
+      const opener = options.openerBrowser && browser.getTabForBrowser(options.openerBrowser);
+      let related = !!opener || (!options.openerBrowser &&
+        (options.relatedToCurrent ?? !!options.referrerInfo?.originalReferrer));
       // While viewing, only links on the selected page belong with that page.
       // Everything else opens at the end of the workspace on view, without
       // the page's position, folder, opener or container.
-      const detached = this.viewing && !this._adopt && !options.openerBrowser &&
-        (this.isNewTab(url) || options.fromExternal ||
-          !(options.relatedToCurrent ?? options.referrerInfo?.originalReferrer));
+      const detached = this.viewing && !this._adopt && !opener &&
+        (this.isNewTab(url) || options.fromExternal || !related);
       if (detached) {
+        related = false;
         options = { ...options, relatedToCurrent: false };
         if (options.tabIndex == null && options.elementIndex == null && !options.tabGroup) {
           Object.assign(options, { tabIndex: Infinity, tabGroup: false });
         }
       }
       if (this._adopt || options.insertTab === false || options.createLazyBrowser ||
-          options.skipLoad || options.pinned || typeof url !== "string") {
+          options.pinned || typeof url !== "string") {
         return add.call(browser, url, options);
       }
-      const fresh = this.isNewTab(url) && url !== "about:privatebrowsing";
-      if (!fresh && (!url || url === "about:blank" || /^(about|chrome|resource):/i.test(url))) {
+      // A page opens its own tabs (target=_blank, window.open, a form) empty.
+      // Firefox loads the address into them later, with the page's principal,
+      // referrer and POST data. Only the opener is known now, so place the tab
+      // and leave the rules to the first address. See _tabsProgress.
+      const late = !!options.openerBrowser && !options.fromExternal && (url === "about:blank" || !!options.skipLoad);
+      if (options.skipLoad && !late) return add.call(browser, url, options);
+      const fresh = !late && this.isNewTab(url) && url !== "about:privatebrowsing";
+      if (!fresh && !late && (!url || url === "about:blank" || /^(about|chrome|resource):/i.test(url))) {
         return add.call(browser, url, options);
       }
 
       const opts = { ...options };
       const external = !!opts.fromExternal;
-      const related = opts.relatedToCurrent ?? !!opts.referrerInfo?.originalReferrer;
-      const opener = opts.openerBrowser && browser.getTabForBrowser(opts.openerBrowser);
       // Ctrl+T has no opener. Use the selection for position, independently
       // of Firefox's related-tab rules for inheriting the page's container.
       const source = opener || (detached ? null : browser.selectedTab);
       const group = opts.tabGroup || source?.group;
       const origin = this.#groupWorkspace(group) ||
         (source && Store.getTabWorkspace(source)) || this.activeId;
-      const hit = fresh ? null : Rules.match(Store.workspaces, url);
+      const hit = fresh || late ? null : Rules.match(Store.workspaces, url);
       const wsId = hit?.workspace.id || origin;
       const def = Store.getWorkspace(wsId)?.containerId;
       let container = null;
       if (hit) container = Rules.containerFor(hit);
-      else if (external || (!opener && !related)) container = Number(def || 0);
+      else if (external || (!opts.openerBrowser && !related)) container = Number(def || 0);
       if (external) container ??= 0;
 
       // Preserve explicit containers. For external links Firefox's guessed
@@ -871,7 +881,7 @@ export class WorkspacesController {
       } else if (source?.isOpen && !opts.bulkOrderedOpen && !external &&
                  opts.tabIndex == null && opts.elementIndex == null &&
                  (!opts.tabGroup || opts.tabGroup === source.group)) {
-        const child = !fresh && (opener || related);
+        const child = !fresh && related;
         const anchor = child ? source : this.tree.branch(source).at(-1);
         opts.tabIndex = source.pinned ? browser.pinnedTabCount
           : (anchor.splitview?.tabs.at(-1) || anchor).index + 1;
@@ -882,7 +892,7 @@ export class WorkspacesController {
       }
       opts.eventDetail = {
         ...opts.eventDetail,
-        sineWorkspace: { wsId, provisional, fresh, parent, url },
+        sineWorkspace: { wsId, provisional, fresh, late, parent, url },
       };
       return add.call(browser, url, opts);
     };
@@ -914,7 +924,7 @@ export class WorkspacesController {
     Store.setTabWorkspace(tab, wsId);
     Store.setManual(tab, false);
     if (plan?.parent) this.tree.attach(tab, plan.parent);
-    if (!plan || plan.fresh) {
+    if (!plan || plan.fresh || plan.late) {
       this._pendingRule.set(tab, {
         source: this.gBrowser.selectedTab ? new WeakRef(this.gBrowser.selectedTab) : null,
         provisional: plan?.provisional,
@@ -922,7 +932,7 @@ export class WorkspacesController {
     }
     if (wsId !== this.activeId) this.#setTabHidden(tab, true);
     else if (this.viewing) tab.owner = null; // don't return to the hidden page
-    if (plan && !plan.fresh) this.tools.track(tab, plan.url, { opening: true });
+    if (plan && !plan.fresh && !plan.late) this.tools.track(tab, plan.url, { opening: true });
     // Firefox selects foreground opens after TabOpen. External launches
     // should also follow when the caller initially opened in the background.
     if (detail?.fromExternal) {

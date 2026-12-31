@@ -134,8 +134,21 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         strip.build();
         shortcuts.attach();
         dump("SW START Firefox " + Services.appinfo.version + " with vertical tabs\n");
+        const { runLinks } = ChromeUtils.importESModule("chrome://userscripts/content/links.sys.mjs");
+        if (Services.env.get("SINE_WORKSPACES_ONLY") === "links") {
+          await runLinks(win, controller, Store);
+          shortcuts.detach();
+          strip.destroy();
+          controller.destroy();
+          resetAppearance();
+          dump("SW DONE\n");
+          Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
+          return;
+        }
         const { runViewing } = ChromeUtils.importESModule("chrome://userscripts/content/viewing.sys.mjs");
         await runViewing(win, controller, strip, Store);
+        // These need empty workspaces, which later checks fill.
+        await runLinks(win, controller, Store);
         await run(win, controller, strip, Store);
         const { runFeatures } = ChromeUtils.importESModule("chrome://userscripts/content/features.sys.mjs");
         await runFeatures(win, controller, strip, Store);
