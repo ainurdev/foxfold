@@ -15,6 +15,8 @@ export const icons = {
   sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
   archive: "M3 3h18v5H3zM5 8v12h14V8m-9 4h4",
   bookmark: "M6 3h12v18l-6-4.5L6 21z",
+  play: "M8 5v14l11-7z",
+  pause: "M7 5h3v14H7zM14 5h3v14h-3z",
   close: "M6 6l12 12M18 6 6 18",
 };
 

@@ -145,6 +145,17 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
           Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
           return;
         }
+        const { runMediaControls } = ChromeUtils.importESModule("chrome://userscripts/content/media-controls.sys.mjs");
+        if (Services.env.get("SINE_WORKSPACES_ONLY") === "media") {
+          await runMediaControls(win, controller, strip);
+          shortcuts.detach();
+          strip.destroy();
+          controller.destroy();
+          resetAppearance();
+          dump("SW DONE\n");
+          Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
+          return;
+        }
         const { runViewing } = ChromeUtils.importESModule("chrome://userscripts/content/viewing.sys.mjs");
         await runViewing(win, controller, strip, Store);
         // These need empty workspaces, which later checks fill.
@@ -165,6 +176,7 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         const { runMedia, runPausedAudio } = ChromeUtils.importESModule("chrome://userscripts/content/media.sys.mjs");
         await runMedia(win, controller, strip);
         await runPausedAudio(win, controller, strip);
+        await runMediaControls(win, controller, strip);
         const { runSuperBookmarks } = ChromeUtils.importESModule("chrome://userscripts/content/super-bookmarks.sys.mjs");
         await runSuperBookmarks(win, controller, strip, Store);
         const { runTreeDrag } = ChromeUtils.importESModule("chrome://userscripts/content/tree-drag.sys.mjs");

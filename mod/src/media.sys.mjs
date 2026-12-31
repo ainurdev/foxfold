@@ -11,6 +11,8 @@ import Store from "./store.sys.mjs";
 import { displayedIcon } from "./tab-display.sys.mjs";
 import { SuperMenu } from "./bookmarks.sys.mjs";
 import { RowReorder } from "./reorder.sys.mjs";
+import { icons } from "./symbols.sys.mjs";
+import { Volume, VolumeControl } from "./volume-control.sys.mjs";
 
 const labels = {
   screen: "Sharing screen",
@@ -24,6 +26,14 @@ const priority = Object.keys(labels);
 const silent = [];
 // How long a press meant for the button that Dismiss just replaced is ignored.
 const SWAP_GRACE = 500;
+const playback = ["activated", "deactivated", "playbackstatechange"];
+
+// Firefox's own media controls for a tab, the ones behind the media keys. They
+// cover ordinary players in every frame and leave out call streams, Web Audio
+// and very short clips. A tab in a call gets none, whatever else it plays.
+function mediaController(tab) {
+  return (tab?.linkedPanel && tab.linkedBrowser?.browsingContext?.mediaController) || null;
+}
 
 // Firefox clears the visible sharing attribute when all tracks are paused.
 // The capture session still belongs to the page and must survive an unload.
@@ -68,6 +78,7 @@ export class TabMedia {
     // One row per shortcut, keyed by its tab or by its super-bookmark.
     this.rows = new Map();
     this.menu = new SuperMenu(owner);
+    this.volume = new VolumeControl(owner, tab => this.#refreshTab(tab));
     this.section = owner.controller.tools.element("div");
     this.section.className = "sine-live-tabs";
     this.section.setAttribute("role", "group");
@@ -89,13 +100,19 @@ export class TabMedia {
   }
 
   handleEvent({ type, target, detail }) {
+    if (type === "TabClose" && detail?.adoptedBy) Volume.adopt(target, detail.adoptedBy);
     if (type !== "TabAttrModified" || detail.changed.some(key => attributes.has(key))) {
       if (this.update(target, type === "TabClose" || type === "TabBrowserDiscarded")) return this.updateChips();
     }
-    if (type === "TabAttrModified" && detail.changed.some(key => ["image", "label", "muted"].includes(key))) {
-      const key = this.rows.has(target) ? target : this.owner.controller.bookmarkOf(target);
-      if (this.rows.has(key)) this.#refreshRow(key, this.rows.get(key));
+    if (type === "TabBrowserDiscarded") return this.#refreshTab(target);
+    if (type === "TabAttrModified" && detail.changed.some(key => ["image", "label", "muted", "sharing"].includes(key))) {
+      this.#refreshTab(target);
     }
+  }
+
+  #refreshTab(tab) {
+    const key = this.rows.has(tab) ? tab : this.owner.controller.bookmarkOf(tab);
+    if (this.rows.has(key)) this.#refreshRow(key, this.rows.get(key));
   }
 
   // A bookmark's row outlives its tabs. Every other row belongs to one tab.
@@ -173,6 +190,16 @@ export class TabMedia {
       if (tab?.isOpen && !tab.muted && this.live.get(tab)?.includes("audio")) tab.toggleMuteAudio();
     });
     mute.setAttribute("sine-device", "audio");
+    this.volume.attach(mute, () => this.#tabOf(key));
+    const play = tools.button("", () => {
+      const { controller: media } = row;
+      if (!media?.isActive) return;
+      if (media.isPlaying) media.pause("user");
+      else media.play();
+    });
+    play.className = "sine-live-play";
+    play.hidden = true;
+    play.append(frame.icon("play"));
     const unpin = tools.button("", () => {
       if (mark) this.menu.remove(mark);
       else controller.setSuperPinned([key], false);
@@ -191,7 +218,7 @@ export class TabMedia {
     dismiss.className = "sine-live-dismiss";
     dismiss.hidden = true;
     dismiss.append(frame.icon("close"));
-    node.append(jump, mute, dismiss, unpin);
+    node.append(jump, play, mute, dismiss, unpin);
     if (mark) node.setAttribute("data-super-bookmark", "");
     node.addEventListener("contextmenu", event => {
       // An automatic Live Tab is no shortcut of its own. It has no menu.
@@ -200,7 +227,8 @@ export class TabMedia {
       event.stopPropagation();
       this.menu.open(key, event);
     });
-    const row = { node, jump, icon, title, workspace, status, badges, mute, dismiss, unpin, mark };
+    const row = { node, jump, icon, title, workspace, status, badges, play, mute, dismiss, unpin, mark };
+    row.playback = () => this.#refreshRow(key, row);
     // Follow the painted image. Fallbacks and color scheme changes replace it
     // without a TabAttrModified event. A closed bookmark shows the icon
     // Firefox already keeps for its page, without asking the site.
@@ -210,6 +238,21 @@ export class TabMedia {
     };
     row.observer = new this.owner.win.MutationObserver(row.paint);
     return row;
+  }
+
+  // A page in another process brings a new controller. Follow the current one.
+  #follow(row, media) {
+    if (row.controller === media) return;
+    for (const type of playback) {
+      row.controller?.removeEventListener(type, row.playback);
+      media?.addEventListener(type, row.playback);
+    }
+    row.controller = media;
+  }
+
+  #dropRow(row) {
+    row.observer.disconnect();
+    this.#follow(row, null);
   }
 
   #refreshRow(key, row) {
@@ -235,8 +278,8 @@ export class TabMedia {
     row.paint();
     if (row.title.textContent !== title) {
       row.title.textContent = title;
-      row.mute.title = "Mute playback on " + title;
-      row.mute.setAttribute("aria-label", row.mute.title);
+      // No tooltip here: the volume opens in its place.
+      row.mute.setAttribute("aria-label", "Mute playback on " + title);
       row.dismiss.title = "Dismiss " + title + " from Live Tabs. The tab stays open.";
       row.dismiss.setAttribute("aria-label", row.dismiss.title);
       row.unpin.title = (mark ? "Remove super-bookmark " : "Remove super-pin from ") + title;
@@ -245,16 +288,28 @@ export class TabMedia {
     if (row.workspace.textContent !== name) row.workspace.textContent = name;
     const kind = !mark ? pinned && "Super-pinned"
       : mark.scope === "workspace" ? "Workspace bookmark" : "Super-bookmark";
+    this.#follow(row, mediaController(tab));
+    const media = row.controller?.isActive && !hasCaptureSession(tab) ? row.controller : null;
+    const action = media ? (media.isPlaying ? "Pause " : "Play ") + title : "";
+    if (row.play.title !== action) {
+      row.play.title = action;
+      row.play.setAttribute("aria-label", action);
+      row.play.hidden = !media;
+      row.node.toggleAttribute("data-playable", !!media);
+      row.play.querySelector("path").setAttribute("d", media?.isPlaying ? icons.pause : icons.play);
+    }
     const retained = !pinned && !devices.length;
-    const quiet = retained && (tab.muted ? "Muted" : "Not playing");
+    const quiet = retained && (tab.muted ? "Muted" : media && !media.isPlaying ? "Paused" : "Not playing");
+    const level = devices.includes("audio") && Volume.get(tab) < 1 ? "Playing at " + Math.round(Volume.get(tab) * 100) + "%" : "";
     const idle = mark && !tab ? "Not open" : kind || quiet || "";
-    const description = [title, name, kind, mark && !tab && "Not open", quiet, ...devices.map(device => labels[device])]
+    const description = [title, name, kind, mark && !tab && "Not open", quiet, ...devices.map(device => (device === "audio" && level) || labels[device])]
       .filter(Boolean).join(" · ");
     if (row.jump.title !== description) {
       row.jump.title = description;
       row.jump.setAttribute("aria-label", description);
     }
-    if (row.devices === devices && row.idle === idle) return;
+    if (row.devices === devices && row.idle === idle && row.level === level) return;
+    row.level = level;
     row.devices = devices;
     row.idle = idle;
     // The speaker and Dismiss share one place, so the title never shifts. Hand
@@ -266,10 +321,11 @@ export class TabMedia {
     row.dismiss.hidden = !retained;
     row.node.toggleAttribute("data-quiet", retained);
     if (swapped && activeElement.hidden) [row.mute, row.dismiss].find(button => !button.hidden)?.focus();
+    this.volume.sync();
     if (devices.length) row.node.setAttribute("sine-device", devices[0]);
     else row.node.removeAttribute("sine-device");
     row.status.textContent = devices[0] === "camera" && devices.includes("microphone")
-      ? "Camera and mic" : labels[devices[0]] || idle || "Super-pinned";
+      ? "Camera and mic" : (devices[0] === "audio" && level) || labels[devices[0]] || idle || "Super-pinned";
     // Audio can come and go between sentences. Leave capture badges alone.
     const capture = devices.filter(kind => kind !== "audio");
     const captured = capture.join();
@@ -307,7 +363,7 @@ export class TabMedia {
     }
     for (const [key, row] of this.rows) {
       if (keys.has(key)) continue;
-      row.observer.disconnect();
+      this.#dropRow(row);
       row.node.remove();
       this.rows.delete(key);
     }
@@ -334,7 +390,10 @@ export class TabMedia {
     if (before.length === devices.length && before.every((kind, i) => kind === devices[i])) return forgotten;
     if (devices.length) this.live.set(tab, devices);
     else this.live.delete(tab);
-    if (devices.includes("audio")) this.played.add(tab);
+    if (devices.includes("audio")) {
+      this.played.add(tab);
+      Volume.refresh(tab);
+    }
 
     if (devices.length) tab.setAttribute("sine-media", devices.join(" "));
     else tab.removeAttribute("sine-media");
@@ -391,7 +450,8 @@ export class TabMedia {
     this.reorder.destroy();
     this.section.remove();
     this.section.replaceChildren();
-    for (const { observer } of this.rows.values()) observer.disconnect();
+    this.volume.destroy();
+    for (const row of this.rows.values()) this.#dropRow(row);
     this.rows.clear();
     for (const tab of this.live.keys()) this.update(tab, true);
     this.played.clear();

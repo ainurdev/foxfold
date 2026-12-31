@@ -5,12 +5,15 @@ import base64
 import configparser
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import math
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from threading import Thread, Timer
+import wave
 
 TESTS = Path(__file__).resolve().parent
 NAME = "sine-workspaces-test"
@@ -99,6 +102,50 @@ TARGET = """<!doctype html><script>const from = document.referrer && new URL(doc
 document.title = `got ${opener ? 1 : 0} METHOD ${!from ? "none" : from.hostname === "localhost" ? "frame" : from.pathname.split("/").pop()}`</script>"""
 
 
+def tone(seconds, rate=8000):
+    """A real sound file. Firefox counts it as audible, people can't hear it."""
+    data = io.BytesIO()
+    with wave.open(data, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(b"".join(round(130 * math.sin(i * 440 * math.tau / rate)).to_bytes(2, "little", signed=True)
+                                 for i in range(seconds * rate)))
+    return data.getvalue()
+
+
+TONES = {"/media/long.wav": tone(60), "/media/short.wav": tone(1)}
+# Pages that play by themselves, one for each way a site can make sound. The
+# title tells the state, the volume the page sees and how many volume events
+# reached it. A new #fragment runs as a command of the page.
+MEDIA_PAGE = """<!doctype html><title>loading</title><script>
+let seen = 0;
+addEventListener("volumechange", () => seen++, true);
+onhashchange = () => eval(decodeURIComponent(location.hash.slice(1)));
+onmessage = event => { document.title = event.data };
+setInterval(() => {
+  if (!window.a) return;
+  const text = [a.paused ? "paused" : "playing", a.volume.toFixed(2), seen].join(" ");
+  if (parent !== window) parent.postMessage(text, "*");
+  else if (text !== document.title) document.title = text;
+}, 50)</script>"""
+MEDIA = {
+    "plain": '<audio id="a" src="long.wav" loop autoplay controls></audio>',
+    "short": '<audio id="a" src="short.wav" loop autoplay></audio>',
+    "silent": '<audio id="a" src="long.wav" loop autoplay muted></audio>',
+    "frame": '<iframe allow="autoplay" src="//localhost:PORT/media/plain"></iframe>',
+    "detached": '<script>window.a = new Audio("long.wav"); a.loop = true; a.play()</script>',
+    "shadow": """<div id="host"></div><script>
+const root = host.attachShadow({ mode: "closed" });
+root.innerHTML = '<audio src="long.wav" loop autoplay></audio>'; window.a = root.firstChild</script>""",
+    "webaudio": """<script>const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+g.gain.value = .004; o.connect(g).connect(c.destination); o.start()</script>""",
+    "stream": """<audio id="a" autoplay></audio><script>
+const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(), d = c.createMediaStreamDestination();
+g.gain.value = .004; o.connect(g).connect(d); o.start(); a.srcObject = d.stream</script>""",
+}
+
+
 class Fixture(BaseHTTPRequestHandler):
     """Local pages, a redirect and favicons for Firefox's real navigation events."""
 
@@ -128,13 +175,23 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path in ("/icons/svg", "/icons/png"):
             name = self.path.removeprefix("/icons/")
             body = f'<title>{name}</title><link rel="icon" href="/icons/a.{name}">'.encode()
+        elif self.path.split("?")[0] in TONES:
+            kind, body = "audio/wav", TONES[self.path.split("?")[0]]
+        elif self.path.startswith("/media/"):
+            page = MEDIA.get(self.path[7:].split("?")[0])
+            if page:
+                body = (MEDIA_PAGE + page.replace("PORT", str(self.server.server_port))).encode()
         elif self.path.startswith("/links/"):
             page = {"page": LINKS, "frame": FRAME, "target": TARGET}.get(self.path[7:].split("?")[0])
             if page:
                 body = page.replace("PORT", str(self.server.server_port)).replace("METHOD", self.command).encode()
         self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except ConnectionError:
+            pass  # The page went away while its sound was still loading.
 
     def log_message(self, *args):
         pass
@@ -238,8 +295,8 @@ def run_home(base_url):
 
 def main():
     only = sys.argv[1] if len(sys.argv) == 2 else ""
-    if sys.argv[1:] and only not in ("home", "links"):
-        sys.exit("Usage: run-firefox.py [home|links]")
+    if sys.argv[1:] and only not in ("home", "links", "media"):
+        sys.exit("Usage: run-firefox.py [home|links|media]")
     check_profile()
     clear_session()
     # Map the test entry point and the real source directly. No Sine payload,
@@ -260,7 +317,7 @@ def main():
             Thread(target=server.serve_forever, daemon=True).start()
             base_url = f"http://127.0.0.1:{server.server_port}"
             try:
-                if only == "links":
+                if only in ("links", "media"):
                     run_firefox(base_url=base_url, only=only)
                     return
                 if not only:
