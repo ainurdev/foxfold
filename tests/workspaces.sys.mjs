@@ -42,14 +42,14 @@ export async function run(win, c, strip, store) {
   const far = fresh();
   b.selectedTab = middle;
   close(middle);
-  check(b.selectedTab === after, "close chooses next before previous");
+  check(b.selectedTab === fallback, "close returns to the previous tab before its neighbors");
   const last = fresh();
   check(discard(far), "next tab discarded after selection");
+  close(fallback);
+  check(b.selectedTab === after, "close takes the next tab when no other was in front");
   close(after);
   check(b.selectedTab === last && asleep(far), "close skips discarded next tab");
   close(last);
-  check(b.selectedTab === fallback && asleep(far), "close scans backward when no next tab qualifies");
-  close(fallback);
   check([first, second, far].every(asleep) && c.activeId === "ws1" &&
     c.count("ws1") === 4, "close with only unloaded peers creates a new tab");
   const current = b.selectedTab;

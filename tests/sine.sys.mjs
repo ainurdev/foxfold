@@ -149,6 +149,8 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
         await runViewing(win, controller, strip, Store);
         // These need empty workspaces, which later checks fill.
         await runLinks(win, controller, Store);
+        const { runClosing } = ChromeUtils.importESModule("chrome://userscripts/content/closing.sys.mjs");
+        await runClosing(win, controller, Store);
         await run(win, controller, strip, Store);
         const { runFeatures } = ChromeUtils.importESModule("chrome://userscripts/content/features.sys.mjs");
         await runFeatures(win, controller, strip, Store);

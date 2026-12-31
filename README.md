@@ -403,9 +403,12 @@ These settings are Firefox profile preferences, separate from `workspaces.json`.
 - **Viewing** an empty or fully unloaded workspace without a New Tab opens and
   wakes nothing. The sidebar lists its tabs with none selected, and the page you
   came from stays in front. See [Viewing a workspace](#viewing-a-workspace).
-- **Closing the current tab** selects the next visible loaded tab below it,
-  then searches upward. If neither exists, a fresh tab keeps the workspace
-  open. Closing the last tab in the whole window follows Firefox's preference.
+- **Closing the current tab** returns to the tab you had in front before it, and
+  closing several in a row walks back through them. Only visible loaded tabs of
+  this workspace count, so a close never switches workspace, opens a folder or
+  branch, or wakes a tab. If none of them was in front since Firefox started,
+  the next one below is selected, then the nearest above. If there is none, a
+  fresh tab keeps the workspace open. Closing the last tab in the whole window follows Firefox's preference.
 - **Nested tabs** use Firefox's real tabs, including inside folders. A related
   link opens as the first child. So does a tab the page opens itself after a
   plain click, with `target="_blank"`, a form or `window.open`. The page that

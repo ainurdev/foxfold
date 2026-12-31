@@ -50,6 +50,10 @@ export class WorkspacesController {
     this.bookmarkTabs = new Map(); // super-bookmark id -> its open tab in this window
     this._bookmarkSeen = new WeakMap(); // bound tab -> the state its bookmark last took from it
     this.lastActiveByWs = new Map(); // wsId -> tab (remembered active tab)
+    // tab -> when it was last in front, as a running number. Firefox's own
+    // lastAccessed also counts opening a tab in the background.
+    this._focusOrder = new WeakMap();
+    this._focusCount = 0;
     this.listeners = new Set();
     // Keep the original selection until the first real navigation, in case
     // a typed URL routes away. Never retain a closed source tab.
@@ -99,6 +103,7 @@ export class WorkspacesController {
       } else if (!Store.hasWorkspace(id)) Store.setTabWorkspace(tab, Store.defaultId);
     }
     Store.setLastActiveId(this.activeId);
+    this.#noteFocus(this.gBrowser.selectedTab);
     this._stopBookmarks = Store.observeSuperBookmarks(() => this.#bookmarksChanged());
 
     this.tree.init();
@@ -1038,6 +1043,8 @@ export class WorkspacesController {
       Store.bindSuperBookmark(newTab, mark.id);
       this.bookmarkTabs.set(mark.id, newTab);
     }
+    // The same page in a new tab keeps its place in the focus order.
+    if (this._focusOrder.has(tab)) this._focusOrder.set(newTab, this._focusOrder.get(tab));
     if (tab.selected) {
       this._heir = newTab;
       try {
@@ -1090,17 +1097,39 @@ export class WorkspacesController {
     this.emit();
   }
 
-  // Use visible strip order, so collapsed folders and other workspaces
-  // cannot steal focus. A move can take several neighboring tabs with it.
-  // While viewing, stay in the page's own workspace, where every row is hidden.
-  #nextLoadedNeighbor(tab, moving = null) {
-    const tabs = this.gBrowser.tabs;
-    const index = tabs.indexOf(tab);
+  #noteFocus(tab) {
+    this._focusOrder.set(tab, ++this._focusCount);
+  }
+
+  // A row on screen that is already loaded, so collapsed folders and other
+  // workspaces cannot steal focus. While viewing, stay in the page's own
+  // workspace, where every row is hidden.
+  #focusable(tab) {
     const wsId = this.viewing ? this.#workspaceOf(tab) : this.activeId;
     const shown = this.viewing ? t => !this.tree.hidden(t) && !t.group?.collapsed
       : t => t.visible && !t.hasAttribute("sine-ws-hidden");
-    const eligible = t => !moving?.has(t) && shown(t) && this.isLoaded(t) &&
-      this.#workspaceOf(t) === wsId;
+    return t => t !== tab && shown(t) && this.isLoaded(t) && this.#workspaceOf(t) === wsId;
+  }
+
+  // The tab that was in front most recently, for a close. Null when none of
+  // the tabs that qualify has been in front since this window opened.
+  #lastFocused(tab) {
+    const eligible = this.#focusable(tab);
+    let best = null, latest = 0;
+    for (const t of this.gBrowser.tabs) {
+      const order = this._focusOrder.get(t) || 0;
+      if (order > latest && eligible(t)) [best, latest] = [t, order];
+    }
+    return best;
+  }
+
+  // The nearest tab in strip order. A move can take several neighboring tabs
+  // with it.
+  #nextLoadedNeighbor(tab, moving = null) {
+    const tabs = this.gBrowser.tabs;
+    const index = tabs.indexOf(tab);
+    const focusable = this.#focusable(tab);
+    const eligible = t => !moving?.has(t) && focusable(t);
     for (let i = index + 1; i < tabs.length; i++) {
       if (eligible(tabs[i])) return tabs[i];
     }
@@ -1120,7 +1149,8 @@ export class WorkspacesController {
       if (!tab?.selected || tab.closing || this._switching || this.win.closed) {
         return remove.call(browser, tab, options);
       }
-      let target = this.#nextLoadedNeighbor(tab);
+      // The page behind a view hands over to its neighbor. See heir below.
+      let target = (!this.viewing && this.#lastFocused(tab)) || this.#nextLoadedNeighbor(tab);
       // Closing the page behind a view leaves the view open. When its own
       // workspace has nothing loaded, continue in the one on view.
       const heir = this.viewing ? target : null;
@@ -1185,6 +1215,7 @@ export class WorkspacesController {
   }
 
   #onTabSelect(tab, previous) {
+    this.#noteFocus(tab);
     this.tools.selected(tab);
     if (this._switching) return;
     const source = this._source;
