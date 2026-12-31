@@ -246,7 +246,7 @@
     flex: none;
     color: var(--sw-accent, AccentColor);
   }
-  & .sine-unpin, & .sine-live-dismiss {
+  & .sine-unpin, & .sine-live-dismiss, & .sine-live-play {
     &:hover { background-color: color-mix(in srgb, currentColor 16%, transparent); }
     & svg {
       display: block;
@@ -292,12 +292,18 @@
   & .sine-live-devices { display: flex; gap: 4px; }
   & .sine-live-devices:empty { display: none; }
   /* Dismiss takes the speaker's exact place, so the title stays still. */
-  & button[sine-device="audio"], & .sine-live-dismiss {
+  & button[sine-device="audio"], & .sine-live-dismiss, & .sine-live-play {
     margin-inline-start: 6px;
     flex: none;
     width: 31px;
     height: 31px;
     border-radius: 9px;
+  }
+  &[data-playable] > :is(button[sine-device], .sine-live-dismiss) { margin-inline-start: 2px; }
+  /* A paused super-pin keeps the speaker's space, so Play stays under the pointer. */
+  &[data-playable][data-super-pinned] > button[sine-device="audio"][hidden] {
+    display: block !important;
+    visibility: hidden;
   }
   & button[sine-device="audio"] {
     background-size: 17px;
@@ -317,8 +323,43 @@
     & small span:last-child { display: none; }
     & .sine-live-devices { gap: 2px; }
     & .sine-live-devices span[sine-device] { width: 16px; height: 16px; background-size: 12px; }
-    & button[sine-device="audio"], & .sine-live-dismiss { margin-inline-start: 4px; width: 25px; height: 25px; }
+    & button[sine-device="audio"], & .sine-live-dismiss, & .sine-live-play { margin-inline-start: 4px; width: 25px; height: 25px; }
+    &[data-playable] {
+      padding-inline-end: 4px;
+      & .sine-live-play, & .sine-unpin { margin-inline-start: 0; }
+      & > :is(button[sine-device], .sine-live-dismiss) { margin-inline-start: 2px; }
+    }
   }
+}
+
+/* The volume at a row's speaker. It floats, so the row keeps its width. */
+.sine-live-volume {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 8px 12px;
+  color-scheme: var(--sw-scheme, inherit);
+  color: var(--sw-fg, CanvasText);
+  background: var(--sw-field, Canvas);
+  border: 1px solid var(--sw-line, color-mix(in srgb, CanvasText 18%, Canvas));
+  border-radius: 10px;
+  box-shadow: 0 6px 16px #0003;
+  font: var(--sw-font-size, 13px)/1.35 var(--sw-font, system-ui, sans-serif);
+  -moz-window-dragging: no-drag;
+  &:popover-open { display: flex; }
+  align-items: center;
+  gap: 8px;
+  & input {
+    width: 118px;
+    height: 24px;
+    margin: 0;
+    accent-color: var(--sw-accent, AccentColor);
+    cursor: pointer;
+    &:focus-visible { outline: 2px solid var(--sw-accent, AccentColor); outline-offset: 2px; border-radius: 6px; }
+  }
+  & input + span { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
 }
 
 @media (forced-colors) {

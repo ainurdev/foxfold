@@ -301,13 +301,38 @@ leaving your workspace. This keeps your microphone and camera unchanged.
 
 A tab that has played audio keeps its shortcut when you pause it, mute it or
 the audio ends, so the list doesn't jump. The row loses its live color, reads
-**Not playing** or **Muted** (narrow sidebars show this in the tooltip), and
+**Paused**, **Not playing** or **Muted** (narrow sidebars show this in the tooltip), and
 keeps its place when playback resumes. Its **×** takes the speaker's place and
 dismisses the shortcut only: the tab stays open and as it is, and the shortcut
 returns the next time the tab plays. Closing or unloading the tab also removes
 it. Super-pins and super-bookmarks keep their own button instead. Firefox
 forgets which tabs have played when it restarts, and a tab moved to another
 window starts over there.
+
+**Pause and play.** The button beside the speaker pauses the tab's media and
+resumes it, without visiting the tab. It uses the same Firefox controls as the
+media keys, so it works for ordinary video and audio, players embedded from
+another site included. Rows don't show it for clips shorter than about three
+seconds, sound a page generates itself (Web Audio, as in many games) and live
+streams such as the voices in a call. A tab that uses your camera, microphone
+or screen never shows it.
+
+**Tab volume.** Rest the pointer on the speaker to open a slider for that tab
+alone, from 5% to 100%. With the keyboard, focus the speaker and press
+<kbd>↓</kbd>, then use the arrow keys and <kbd>Esc</kbd>. A right-click opens
+it too. Clicking the speaker still mutes. The volume is relative to the page's
+own slider, which keeps working: 50% here and 60% on the page play at 30%. It
+holds for the next video and the next page in the tab, and a lowered row reads
+**Playing at 50%**.
+
+Firefox has no volume per tab, so Foxfold turns down the page's audio and video
+elements. It can't reach Web Audio or a player that a page keeps outside its
+document. The slider then says the sound can only be muted. A page that reads
+its volume back sees the lowered value, so its own slider may show less than
+you chose. Foxfold runs this code only in tabs whose volume you open, and it
+sends nothing about the page anywhere. The volume stays with the tab when it is
+unloaded or moved to another window. Closing the tab or restarting Firefox
+forgets it.
 
 The list scrolls when busy and disappears when empty. A divider separates
 shortcuts from visible pins only when both are present. Collapsed sidebars
@@ -692,14 +717,15 @@ fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, links clicked in web pages,
-Live Tabs, paused audio rows, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
+Live Tabs, paused audio rows, pausing and turning down real media, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
 viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new
 install and after a restart, with weather answered by the test. Four more cover
 the default look and saved choices. `python3 tests/run-firefox.py home` runs only
 the Home part, `python3 tests/run-firefox.py links` only the clicks on links in
-web pages, and `node tests/home-model.mjs` checks its rules without a browser.
+web pages, `python3 tests/run-firefox.py media` only the playback and volume
+controls, with real but nearly silent sound, and `node tests/home-model.mjs` checks its rules without a browser.
 `python3 tests/test_runner.py` checks that the runner puts back what it moves.
 Each run first deletes the session that the previous run left in this profile. The runner gives up when Firefox reports no new check for
 60 seconds, so a busy machine makes a run slower but doesn't fail it. When a
