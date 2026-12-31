@@ -1,5 +1,27 @@
 // Exercise native Firefox sharing updates and mute targets without capturing
 // anything or requiring audio hardware in the headless test profile.
+// Firefox clears a tab's speaker and title when its first page arrives, even
+// for about:blank. Let that finish before simulating media on the tab.
+const loaded = (win, tab) => new Promise((resolve, reject) => {
+  const browser = tab.linkedBrowser;
+  const { STATE_STOP, STATE_IS_NETWORK } = Ci.nsIWebProgressListener;
+  let arrived = false;
+  const finish = settle => {
+    win.clearTimeout(timer);
+    browser.removeProgressListener(listener);
+    settle();
+  };
+  const listener = {
+    QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    onLocationChange(progress) { arrived ||= progress.isTopLevel; },
+    onStateChange(progress, request, flags) {
+      if (arrived && progress.isTopLevel && flags & STATE_STOP && flags & STATE_IS_NETWORK) finish(resolve);
+    },
+  };
+  const timer = win.setTimeout(() => finish(() => reject(new Error("Media fixture page did not load"))), 30000);
+  browser.addProgressListener(listener, Ci.nsIWebProgress.NOTIFY_LOCATION | Ci.nsIWebProgress.NOTIFY_STATE_NETWORK);
+});
+
 export async function runMedia(win, c, strip) {
   const { Appearance } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/store.sys.mjs");
   const b = win.gBrowser;
@@ -8,29 +30,8 @@ export async function runMedia(win, c, strip) {
   const expanded = sidebar.launcherExpanded;
   const selected = b.selectedTab;
   const add = () => b.addTrustedTab("about:blank", { inBackground: true, skipAnimation: true });
-  // Firefox clears a tab's speaker and title when its first page arrives, even
-  // for about:blank. Let that finish before simulating media on the tab.
-  const loaded = tab => new Promise((resolve, reject) => {
-    const browser = tab.linkedBrowser;
-    const { STATE_STOP, STATE_IS_NETWORK } = Ci.nsIWebProgressListener;
-    let arrived = false;
-    const finish = settle => {
-      win.clearTimeout(timer);
-      browser.removeProgressListener(listener);
-      settle();
-    };
-    const listener = {
-      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
-      onLocationChange(progress) { arrived ||= progress.isTopLevel; },
-      onStateChange(progress, request, flags) {
-        if (arrived && progress.isTopLevel && flags & STATE_STOP && flags & STATE_IS_NETWORK) finish(resolve);
-      },
-    };
-    const timer = win.setTimeout(() => finish(() => reject(new Error("Media fixture page did not load"))), 30000);
-    browser.addProgressListener(listener, Ci.nsIWebProgress.NOTIFY_LOCATION | Ci.nsIWebProgress.NOTIFY_STATE_NETWORK);
-  });
   const meeting = add(), music = add(), pin = add();
-  await Promise.all([meeting, music, pin].map(loaded));
+  await Promise.all([meeting, music, pin].map(tab => loaded(win, tab)));
   const enabled = Ci.nsIMediaManagerService.STATE_CAPTURE_ENABLED;
   const disabled = Ci.nsIMediaManagerService.STATE_CAPTURE_DISABLED;
   const share = (tab, webRTC) => b.updateBrowserSharing(tab.linkedBrowser, { webRTC });
@@ -190,8 +191,8 @@ export async function runMedia(win, c, strip) {
   c.moveTabsToWorkspace([music], other);
   check(first().getAttribute("aria-label").includes(name), "live shortcuts follow workspace moves");
   live.lastElementChild.querySelector('button[sine-device="audio"]').click();
-  check(music.muted && selected.selected && c.activeId !== other && live.childElementCount === 2,
-    "muting a remote shortcut leaves the workspace and selection alone");
+  check(music.muted && selected.selected && c.activeId !== other && live.childElementCount === 3,
+    "muting a remote shortcut keeps its row and leaves the workspace and selection alone");
   music.toggleMuteAudio();
   check(chip.getAttribute("sine-device") === "screen" &&
     ["Sharing screen", "Using microphone", "Using camera", "Playing audio"].every(s =>
@@ -230,8 +231,192 @@ export async function runMedia(win, c, strip) {
   check(!chip.hasAttribute("sine-device") && chip.getAttribute("aria-label") === name,
     "closing the last playing tab clears the workspace badge");
   b.resetBrowserSharing(pin.linkedBrowser);
-  check(!live.childElementCount && !visible(live) && !divider(), "quiet tabs leave no shortcuts or divider");
+  check(live.childElementCount === 1 && live.firstElementChild.querySelector("strong").textContent === meeting.label,
+    "a call that ended keeps a row only for the tab that played audio");
   for (const tab of [meeting, pin]) b.removeTab(tab, { animate: false, skipSessionStore: true });
+  check(!live.childElementCount && !visible(live) && !divider(), "closed tabs leave no shortcuts or divider");
+  sidebar.launcherExpanded = expanded;
+  Appearance.value = "native";
+}
+
+// A tab that has played audio keeps its row while paused, until it is
+// dismissed, closed or unloaded.
+export async function runPausedAudio(win, c, strip) {
+  const { Appearance } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/store.sys.mjs");
+  const b = win.gBrowser;
+  const { media } = strip;
+  const live = media.section;
+  const sidebar = win.SidebarController._state;
+  const expanded = sidebar.launcherExpanded;
+  const selected = b.selectedTab;
+  const home = c.activeId;
+  const check = (value, label) => {
+    if (!value) throw new Error(label);
+    dump("SW PASS " + label + "\n");
+  };
+  const wait = ms => new Promise(resolve => win.setTimeout(resolve, ms));
+  // Dismiss ignores a press that was meant for the button it replaced.
+  const settle = () => wait(550);
+  const add = () => b.addTrustedTab("about:blank", { inBackground: true, skipAnimation: true });
+  const close = tab => b.removeTab(tab, { animate: false, skipSessionStore: true });
+  const sound = (tab, on = true, attr = "soundplaying") => {
+    tab.toggleAttribute(attr, on);
+    b._tabAttrModified(tab, [attr]);
+  };
+  const share = (tab, webRTC) => b.updateBrowserSharing(tab.linkedBrowser, { webRTC });
+  const row = tab => media.rows.get(tab);
+  const shown = node => node.getBoundingClientRect().width > 0;
+  const rows = (...tabs) => live.childElementCount === tabs.length &&
+    tabs.every((tab, i) => row(tab)?.node === live.children[i]);
+  const quiet = (tab, status = "Not playing") => {
+    const { node, status: text, mute, dismiss, unpin, jump } = row(tab);
+    return !node.hasAttribute("sine-device") && node.hasAttribute("data-quiet") && text.textContent === status &&
+      jump.getAttribute("aria-label").endsWith(" · " + status) && !shown(mute) && shown(dismiss) && !shown(unpin);
+  };
+  const playing = tab => {
+    const { node, status, mute, dismiss } = row(tab);
+    return node.getAttribute("sine-device") === "audio" && !node.hasAttribute("data-quiet") &&
+      status.textContent === "Playing audio" && shown(mute) && !shown(dismiss);
+  };
+  const place = tab => [row(tab).node, row(tab).title].map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return [x, y, width, height].join();
+  }).join(" ");
+
+  sidebar.launcherExpanded = true;
+  const one = add(), two = add(), three = add();
+  await Promise.all([one, two, three].map(tab => loaded(win, tab)));
+  [one, two, three].forEach((tab, i) => {
+    tab.setAttribute("label", "A long video title that does not fit in the row, part " + (i + 1));
+    b._tabAttrModified(tab, ["label"]);
+  });
+  check(!live.childElementCount, "a tab that never played has no row");
+  for (const tab of [one, two, three]) sound(tab);
+  check(rows(one, two, three) && playing(one), "playing tabs get rows in the order they started");
+  const { node } = row(one);
+  for (const id of ["native", "porcelain", "porcelain-dark", "copper", "copper-light", "graphite", "graphite-light"]) {
+    Appearance.value = id;
+    for (const width of ["", "300px", "170px"]) {
+      live.style.width = width;
+      const before = place(one), fill = win.getComputedStyle(node).backgroundImage;
+      const button = row(one).mute.getBoundingClientRect();
+      sound(one, true, "soundplaying-scheduledremoval");
+      const box = row(one).dismiss.getBoundingClientRect();
+      const still = quiet(one) && place(one) === before && fill !== "none" &&
+        win.getComputedStyle(node).backgroundImage === "none" &&
+        ["x", "y", "width", "height"].every(side => box[side] === button[side]);
+      sound(one, false, "soundplaying-scheduledremoval");
+      if (!still || !playing(one) || place(one) !== before || row(one).node !== node || !rows(one, two, three)) {
+        throw new Error(id + " moves a row on pause at width " + (width || "auto"));
+      }
+    }
+    dump("SW PASS " + id + " swaps the speaker for Dismiss without moving the row or its title at any width\n");
+  }
+  live.style.width = "";
+  Appearance.value = "porcelain";
+
+  for (const tab of [one, two, three]) sound(tab, false);
+  check(rows(one, two, three) && [one, two, three].every(tab => quiet(tab)), "paused rows all stay in place");
+  sound(two);
+  check(rows(one, two, three) && playing(two) && quiet(one), "a resumed tab keeps its place among paused rows");
+  two.toggleMuteAudio();
+  check(rows(one, two, three) && quiet(two, "Muted"), "muting keeps the row and names it");
+  sound(two, false);
+  two.toggleMuteAudio();
+  check(quiet(two), "unmuting a paused tab updates its status");
+
+  const other = [...strip._chips.keys()].find(id => id !== home);
+  const { chip } = strip._chips.get(other);
+  const name = chip.getAttribute("aria-label");
+  c.moveTabsToWorkspace([two], other);
+  check(rows(one, two, three) && !chip.hasAttribute("sine-device") && chip.getAttribute("aria-label") === name &&
+    !two.hasAttribute("sine-media") && !c.tools.entries().find(item => item.tab === two)?.meta.includes("Playing"),
+    "a paused tab shows no workspace badge, tab highlight or search entry for audio");
+  sound(two);
+  check(chip.getAttribute("sine-device") === "audio", "the badge returns with playback");
+  sound(two, false);
+  row(two).jump.click();
+  check(two.selected && c.activeId === other && rows(one, two, three) && quiet(two),
+    "visiting a paused tab in another workspace keeps every row");
+  c.select(selected);
+  const arrived = loaded(win, one);
+  one.linkedBrowser.fixupAndLoadURIString(Services.env.get("SW_DUPLICATE_URL") + "/article", {
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+  await arrived;
+  check(rows(one, two, three), "navigating a paused tab keeps its row");
+
+  const enabled = Ci.nsIMediaManagerService.STATE_CAPTURE_ENABLED;
+  share(three, { sharing: "microphone", microphone: enabled });
+  check(rows(three, one, two), "a paused tab that starts a call moves above the audio rows");
+  Appearance.liveTabs = "capture";
+  check(rows(three), "capture mode shows no paused rows");
+  b.resetBrowserSharing(three.linkedBrowser);
+  check(!live.childElementCount, "capture mode drops a call that ended even if it has played");
+  Appearance.liveTabs = "off";
+  check(!live.childElementCount, "turning Live Tabs off hides paused rows");
+  Appearance.liveTabs = "all";
+  check(rows(one, two, three), "All media brings paused rows back in their old order");
+
+  c.setSuperPinned([two], true);
+  check(rows(two, one, three) && shown(row(two).unpin) && !shown(row(two).dismiss) &&
+    !row(two).node.hasAttribute("data-quiet"), "a paused super-pin has one row with only its pin button");
+  row(two).unpin.click();
+  check(rows(one, two, three) && quiet(two), "removing the super-pin leaves the paused row");
+  row(two).dismiss.click();
+  check(rows(one, two, three), "a second press on the pin's place does not dismiss the row");
+  c.addSuperBookmarks([one]);
+  const mark = c.bookmarkOf(one);
+  check(rows(mark, two, three) && shown(row(mark).unpin) && !shown(row(mark).dismiss),
+    "a super-bookmark replaces the paused row and has no Dismiss");
+  c.removeSuperBookmark(mark.id);
+  check(rows(one, two, three) && quiet(one), "removing the super-bookmark leaves the paused row");
+
+  sound(one);
+  row(one).mute.focus();
+  row(one).mute.click();
+  check(one.muted && win.document.activeElement === row(one).dismiss, "muting by keyboard moves the focus to Dismiss");
+  row(one).dismiss.click();
+  check(rows(one, two, three), "a double press on the speaker does not dismiss the row");
+  one.toggleMuteAudio();
+  check(playing(one) && win.document.activeElement === row(one).mute, "playback hands the focus back to the speaker");
+  sound(one, false);
+  await settle();
+  const { dismiss } = row(one);
+  check(dismiss.localName === "button" && dismiss.tabIndex === 0 &&
+    dismiss.getAttribute("aria-label").startsWith("Dismiss " + row(one).title.textContent + " from Live Tabs"),
+    "Dismiss is a named button in the tab order");
+  const browser = one.linkedBrowser;
+  dismiss.click();
+  check(rows(two, three) && one.isOpen && !one.muted && c.isLoaded(one) && one.linkedBrowser === browser &&
+    selected.selected && c.activeId === home, "Dismiss removes only the row and leaves the tab open, loaded and unselected");
+  c.emit();
+  check(rows(two, three), "a dismissed row stays away while the tab is quiet");
+  sound(one);
+  check(rows(two, three, one) && playing(one), "a dismissed tab returns when it plays again");
+  c.setSuperPinned([two], true);
+  sound(one, false);
+  await settle();
+  row(one).dismiss.click();
+  c.setSuperPinned([one], true);
+  c.setSuperPinned([one, two], false);
+  check(rows(two, three), "a dismissed tab gets no row back from a removed super-pin");
+
+  b.discardBrowser(two, true);
+  check(!c.isLoaded(two) && two.isOpen && rows(three), "unloading a paused tab clears its row");
+  c.select(two);
+  check(rows(three), "waking an unloaded tab does not bring its row back");
+  c.select(selected);
+  sound(three);
+  b.discardBrowser(three, true);
+  check(!c.isLoaded(three) && !live.childElementCount && !three.hasAttribute("sine-media"),
+    "unloading a tab in the middle of playback clears its row");
+  sound(one);
+  sound(one, false);
+  check(rows(one), "one paused row is left to close");
+  close(one);
+  check(!live.childElementCount && !media.played.size && !shown(live), "closing the last paused tab leaves nothing behind");
+  for (const tab of [two, three]) close(tab);
   sidebar.launcherExpanded = expanded;
   Appearance.value = "native";
 }

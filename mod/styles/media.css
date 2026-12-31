@@ -186,6 +186,8 @@
 }
 #tabbrowser-tabs[orient="vertical"] .sine-live-row {
   &:not([sine-device]) { --sine-fill: var(--sw-accent, AccentColor); }
+  /* Audio that stopped. The row stays put and gives up the live color. */
+  &[data-quiet] { --sine-fill: var(--sw-muted, currentColor); }
   display: flex;
   align-items: center;
   flex: none;
@@ -196,6 +198,7 @@
   border: 1px solid color-mix(in srgb, var(--sine-fill) 27%, var(--live-rule));
   background: linear-gradient(105deg, color-mix(in srgb, var(--sine-fill) 17%, var(--live-base)),
     color-mix(in srgb, var(--sine-fill) 7%, var(--live-base)));
+  &[data-quiet] { background: color-mix(in srgb, var(--sine-fill) 5%, var(--live-base)); }
   &:hover { border-color: var(--sine-fill); }
   /* A bookmark whose tab is closed: an empty slot that keeps its full-strength text. */
   &[data-dormant] {
@@ -242,6 +245,8 @@
     border-radius: 6px;
     flex: none;
     color: var(--sw-accent, AccentColor);
+  }
+  & .sine-unpin, & .sine-live-dismiss {
     &:hover { background-color: color-mix(in srgb, currentColor 16%, transparent); }
     & svg {
       display: block;
@@ -286,11 +291,15 @@
   & small span:last-child::before { content: " · "; }
   & .sine-live-devices { display: flex; gap: 4px; }
   & .sine-live-devices:empty { display: none; }
-  & button[sine-device="audio"] {
+  /* Dismiss takes the speaker's exact place, so the title stays still. */
+  & button[sine-device="audio"], & .sine-live-dismiss {
     margin-inline-start: 6px;
+    flex: none;
     width: 31px;
     height: 31px;
     border-radius: 9px;
+  }
+  & button[sine-device="audio"] {
     background-size: 17px;
     &:hover { outline: 2px solid currentColor; }
   }
@@ -308,7 +317,7 @@
     & small span:last-child { display: none; }
     & .sine-live-devices { gap: 2px; }
     & .sine-live-devices span[sine-device] { width: 16px; height: 16px; background-size: 12px; }
-    & button[sine-device="audio"] { margin-inline-start: 4px; width: 25px; height: 25px; }
+    & button[sine-device="audio"], & .sine-live-dismiss { margin-inline-start: 4px; width: 25px; height: 25px; }
   }
 }
 
