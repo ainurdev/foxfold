@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 128" preserveAspectRatio="none">
+  <title>West light at night</title>
+  <defs>
+    <path id="fir" d="M0-50 3-33 1.6-34 5-23 3-24 7-11 5-12 9 0H1V4H-1V0H-9L-5-13-7-12-3-26-5-25-1.6-35-3-34Z"/>
+    <radialGradient id="aura"><stop stop-color="#e1f4e3" stop-opacity="0.44"/><stop offset="1" stop-color="#e1f4e3" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lamp"><stop stop-color="#ede6b0" stop-opacity="0.64"/><stop offset="1" stop-color="#ede6b0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="fog"><stop stop-color="#c6dfd0" stop-opacity="0.7"/><stop offset="1" stop-color="#c6dfd0" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#192e36"/><stop offset="0.32" stop-color="#3d6867"/><stop offset="0.7" stop-color="#92b9ac"/><stop offset="1" stop-color="#6c9892"/></linearGradient>
+    <linearGradient id="quiet" x2="1" y2="0"><stop offset="0" stop-color="#192e36"/><stop offset="0.29" stop-color="#192e36" stop-opacity="0.91"/><stop offset="0.54" stop-color="#192e36" stop-opacity="0"/></linearGradient>
+    <linearGradient id="beam" x2="1" y2="0"><stop offset="0" stop-color="#e1f4e3" stop-opacity="0"/><stop offset="0.5" stop-color="#e1f4e3" stop-opacity="0.18"/><stop offset="1" stop-color="#ede6b0" stop-opacity="0.95"/></linearGradient>
+    <linearGradient id="lake" x2="0" y2="1"><stop offset="0" stop-color="#92b9ac"/><stop offset="0.35" stop-color="#527e77"/><stop offset="1" stop-color="#264849"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H360V128H0Z"/>
+  <path fill="url(#quiet)" d="M0 0H360V100H0Z"/>
+  <circle cx="139" cy="18" r="0.8" fill="#e1f4e3" opacity="0.84"/><circle cx="162" cy="8" r="0.7" fill="#e1f4e3" opacity="0.84"/><circle cx="186" cy="21" r="0.75" fill="#e1f4e3" opacity="0.84"/><circle cx="210" cy="8" r="0.65" fill="#e1f4e3" opacity="0.84"/><circle cx="271" cy="25" r="0.75" fill="#e1f4e3" opacity="0.84"/><circle cx="279" cy="8" r="0.85" fill="#e1f4e3" opacity="0.84"/><circle cx="255" cy="39" r="0.7" fill="#e1f4e3" opacity="0.84"/><circle cx="122" cy="41" r="0.75" fill="#e1f4e3" opacity="0.84"/><circle cx="248" cy="13" r="0.75" fill="#e1f4e3" opacity="0.84"/><circle cx="199" cy="29" r="0.6" fill="#e1f4e3" opacity="0.84"/><path fill="#e1f4e3" d="M152 29m0-3 .8 2.2 2.2 .8 -2.2 .8 -.8 2.2 -.8 -2.2 -2.2 -.8 2.2 -.8Z" opacity="0.9"/>
+  <path fill="#fff1bc" d="M170 8a12 12 0 1 0 11 17 12 12 0 0 1-11-17Z"/><circle cx="169" cy="19" r="41" fill="url(#aura)"/>
+  <path fill="#6c9892" d="M0 94 32 77 57 81 92 71 113 76 129 69 143 71 172 58 196 70 208 74 225 66 242 68 257 64 306 57 340 61 360 52V95H0Z"/>
+  <path fill="#396160" d="M0 96V73L20 79 36 76 53 73 80 81 116 74 139 80 170 81 187 88 209 89 237 76 269 72 286 71 327 55 360 62V95Z"/>
+  <path fill="#264849" d="M0 75 29 78 45 84 57 82 66 84 73 89 105 93H0ZM184 92 204 90 223 85 231 78 248 81 287 75 360 68V94Z"/>
+  <ellipse cx="142" cy="89" rx="108" ry="11" fill="url(#fog)"/>
+  <path fill="url(#lake)" d="M0 91H360V128H0Z"/><ellipse cx="168" cy="97" rx="70" ry="62" fill="url(#aura)"/>
+  <g transform="translate(169 94)" opacity="0.84"><path fill="none" stroke="#ede6b0" stroke-width="1.25" d="M-18 0h29m2 0h5M-10 3h16M-25 7h8m3 0h21M-4 11h20M-9 15h13M-18 18H9M14 18h6M-21 23h21m4 0h7M-10 29h25M-28 35h16m6 0h7"/>
+  </g>
+  <path fill="none" stroke="#92b9ac" stroke-width="1.25" d="M20 97h62m7 0h38m-62 7h30m-78 3h31m156-13h34m-143 22h45m-96-1h27m119-7h27m17-10h24m-71 21h52"/>
+  <path fill="#1b3939" d="M0 103 11 109 30 110 34 114 47 113 54 117 69 121 79 128H0ZM203 102 222 94 231 80 252 74 263 76 289 67 310 78 327 63 360 54V109Z"/>
+  <path fill="#0c2426" d="M77 128 46 120 31 121 24 118 18 119 11 113 0 114V128ZM191 128 204 123 217 121 222 116 240 112 248 101 254 98 260 87 281 80 304 72 327 84 360 60V128Z"/>
+  <path fill="#264849" d="M231 90 226 96 209 102 231 99 235 95 241 88 236 90 256 77Z"/>
+  <path fill="#213f3d" d="M240 114 250 111 255 104 260 103 278 84 261 93 258 100 252 102 249 108Z"/>
+  <g fill="#1b3939">
+    <use href="#fir" transform="translate(291 72) scale(0.34 0.34)"/>
+    <use href="#fir" transform="translate(304 77) scale(0.64 0.64)"/>
+    <use href="#fir" transform="translate(312 77) scale(0.42 0.42)"/>
+    <use href="#fir" transform="translate(325 78) scale(0.66 0.66)"/>
+    <use href="#fir" transform="translate(336 79) scale(0.44 0.44)"/>
+    <use href="#fir" transform="translate(349 77) scale(0.74 0.74)"/>
+    <use href="#fir" transform="translate(357 73) scale(0.56 0.56)"/>
+  </g>
+  <g fill="#0c2426">
+    <use href="#fir" transform="translate(315 91) scale(0.42 0.42)"/>
+    <use href="#fir" transform="translate(335 93) scale(0.66 0.66)"/>
+    <use href="#fir" transform="translate(348 85) scale(0.54 0.54)"/>
+    <use href="#fir" transform="translate(354 90) scale(0.70 0.70)"/>
+    <use href="#fir" transform="translate(361 92) scale(0.76 0.76)"/>
+  </g>
+  <path fill="#c6dfd0" d="M244 77 249 33H261L268 77Z"/>
+  <path fill="#264849" d="M256 33H261L268 77H257Z"/>
+  <path fill="#1b3939" d="M247.9 42H262.5L263.8 52H246.8ZM245.6 62H265.5L267 72H244.5Z"/>
+  <path fill="#0c2426" d="M252 78v-8h5v8ZM253 60v-5h2v5ZM244 32H266L262 36H248ZM248 32V22H262V32ZM246 22 255 15 264 22ZM254 20V12H256V20Z"/>
+  <path fill="none" stroke="#0c2426" stroke-width="1.25" d="M244 32v-5H266V32M246 27v5M264 27v5"/>
+  <path fill="#ede6b0" d="M250 23H260V31H250Z"/>
+  <path fill="url(#beam)" d="M70 39 252 24V30L70 79Z"/><circle cx="255" cy="27" r="17" fill="url(#lamp)"/>
+  <path fill="#0c2426" d="M269 70v-9l8-6 10 6v9ZM267 62l10-9 12 9Z"/>
+  <path fill="#c6dfd0" d="M275 64h4v5h-4Z"/>
+  <path fill="#0c2426" d="M91 102Q110 105 132 102L125 109H100Z"/>
+  <path fill="#c6dfd0" d="M112 73V101H95Q107 84 112 73ZM115 82Q120 91 127 101H115Z"/>
+  <path fill="none" stroke="#1b3939" stroke-width="1.35" d="M113.6 70v35"/>
+  <path fill="#0c2426" d="M113 70h-10l10 4Z"/>
+  <path fill="#1b3939" d="M97 111h31l-11 3h-14Z" opacity="0.64"/>
+  <path fill="none" stroke="#e1f4e3" stroke-width="1.25" opacity="0.84" d="M70 109h38m7 0h17m-36 6h24m-17 4h13m64-6h49m-87 12h51"/>
+</svg>

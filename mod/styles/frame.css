@@ -388,17 +388,11 @@
 }
 
 /* Both Porcelain modes share the same dock and reading mode. */
-:root[data-sine-look="porcelain-dark"] {
-  --sw-title: #f2fbef;
-  --sw-subtitle: #c9e8dd;
-  --sw-action: #112527a6;
-  --sw-action-hover: #162f30;
-}
 :root[data-sine-look|="porcelain"] {
   --sw-pad: 13px;
   /* At larger sizes the subtitle can reach the snow line. Keep contrast
      under the text without tinting the moon or the reflection below it. */
-  &[data-sine-font] {
+  &[data-sine-font] .sw-heading:not(.sw-photo) {
     --sw-veil: color-mix(in srgb, var(--sw-bg) 64%, transparent);
   }
   & #urlbar:not([open]) :is(#urlbar-background, .urlbar-background) { border-radius: 20px !important; }
@@ -411,8 +405,8 @@
       padding: 11px 8px;
       gap: 4px;
       align-items: start;
-      background: radial-gradient(ellipse 52% 47% at 20% 45%, var(--sw-veil, transparent) 45%, transparent),
-        var(--sw-landscape) center / 100% 100% no-repeat;
+      color: var(--sw-fg);
+      background: var(--sw-header-shade), var(--sw-landscape) center / var(--sw-art-size) no-repeat var(--sw-bg);
       background-blend-mode: normal, color, normal;
       border-radius: 13px;
     }

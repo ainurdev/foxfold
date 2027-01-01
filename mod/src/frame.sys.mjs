@@ -6,6 +6,7 @@
 // the pinned splitter, tab order and Firefox's selection model intact.
 import Store from "./store.sys.mjs";
 import { AppearanceMenu } from "./appearance-menu.sys.mjs";
+import { clearImage, imageChoice, paintImage } from "./porcelain.sys.mjs";
 import { icons, symbols } from "./symbols.sys.mjs";
 
 function setText(node, value) {
@@ -47,6 +48,7 @@ export class WorkspaceFrame {
         this.look.split("-")[0] === look.split("-")[0]) {
       this.look = look;
       this.syncLayout();
+      this.syncImage();
       this.menu.sync();
       return;
     }
@@ -55,6 +57,7 @@ export class WorkspaceFrame {
     if (!this.enabled) return;
     this.host = this.c.gBrowser.tabContainer;
     if (!this.parts.length) this.build();
+    this.syncImage();
     this.mount();
     // Discard and lazy restore can happen without a workspace notification.
     // Coalesce bursts (e.g. unloading a full workspace) into one repaint.
@@ -93,6 +96,7 @@ export class WorkspaceFrame {
 
   destroy() {
     this.menu.close(false);
+    if (this.heading) clearImage(this.heading);
     this.observer?.disconnect();
     this.host.removeEventListener("TabSelect", this.onSelect);
     this.host.removeEventListener("TabBrowserDiscarded", this.refresh);
@@ -150,7 +154,7 @@ export class WorkspaceFrame {
       button.append(this.icon(name));
       return button;
     };
-    const heading = part("heading");
+    const heading = this.heading = part("heading");
     const title = tools.element("div");
     this.name = tools.element("strong");
     this.detail = tools.element("span");
@@ -206,12 +210,17 @@ export class WorkspaceFrame {
     this.update(this.c.orderedTabs(this.c.activeId));
   }
 
+  syncImage() {
+    if (this.look?.startsWith("porcelain")) paintImage(this.heading, imageChoice(this.c.activeId), this.look);
+  }
+
   update(tabs) {
     if (!this.enabled) return;
     const ws = Store.getWorkspace(this.c.activeId);
     if (this.lastId !== ws?.id) {
       this.resetView();
       this.menu.close(false);
+      this.syncImage();
     }
     this.lastId = ws?.id;
     const sleeping = tabs.filter(t => !this.c.isLoaded(t));

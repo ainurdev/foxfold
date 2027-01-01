@@ -97,6 +97,29 @@ export async function runSwitching(win, c, strip) {
     check(!box() && doc.activeElement === button() && button().getAttribute("aria-expanded") === "false",
       "Escape closes the popover and returns the focus");
     button().click();
+    item("Sidebar image…").click();
+    const scope = box().querySelector('[name="sw-image-target"]');
+    const heading = host.querySelector(".sw-heading");
+    const art = () => win.getComputedStyle(heading).backgroundImage;
+    check(scope.value === c.activeId && box().querySelectorAll(".sw-image-category").length === 4,
+      "the grouped image menu targets this workspace");
+    box().querySelector('.sw-image-card[value="ancient"]').click();
+    check(art().includes("ancient-dark.svg") && heading.dataset.sinePalette === "rose",
+      "a menu choice follows the current color and light level");
+    press("Escape");
+    check(box() && doc.activeElement === item("Sidebar image…"), "Escape returns to the main menu");
+    const original = c.activeId;
+    c.switchTo(original === "ws6" ? "ws0" : "ws6");
+    check(!box() && art().includes("porcelain-dark.svg"), "other workspaces keep their shared scene");
+    c.switchTo(original);
+    check(art().includes("ancient-dark.svg"), "returning to the workspace restores its own scene");
+    button().click();
+    item("Sidebar image…").click();
+    box().querySelector(".sw-image-scope button").click();
+    check(art().includes("porcelain-dark.svg"), "a workspace can follow the shared scene again");
+    press("Escape");
+    press("Escape");
+    button().click();
     button().click();
     check(!box(), "the button closes its own popover");
     // Real pointer input, routed by Firefox to the button and then to the page.

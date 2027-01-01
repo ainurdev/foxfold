@@ -2,6 +2,8 @@
 // Firefox still owns navigation, history, search and the surrounding page.
 import { Appearance } from "./store.sys.mjs";
 import { workspaceEditor } from "./workspace-editor.sys.mjs";
+import { imagePicker } from "./image-picker.sys.mjs";
+import { imageChoice, paintImage } from "./porcelain.sys.mjs";
 
 const PANE = "paneWorkspaces";
 const descriptions = {
@@ -131,7 +133,7 @@ function homeControls(doc, el) {
   return { section, sync, stop: () => Home?.watchers.delete(sync) };
 }
 
-export function attachPreferences(win, openManage) {
+export function attachPreferences(win, openManage, controller) {
   const cleanups = new Set();
   const attach = doc => {
     if (!/^about:preferences(?:[?#]|$)/.test(doc?.documentURI) ||
@@ -210,12 +212,13 @@ export function attachPreferences(win, openManage) {
     const rounded = el("input", { type: "checkbox", id: "sw-round-websites" });
     rounded.addEventListener("change", () => { Appearance.rounded = rounded.checked; });
     pane.append(el("header", {}, el("h1", {}, "Foxfold"), manage));
-    const stopEditor = workspaceEditor(pane, el);
+    const images = imagePicker(doc, controller);
+    const stopEditor = workspaceEditor(pane, el, images.sync);
     const home = homeControls(doc, el);
     pane.append(
       home.section,
       el("p", {}, "Appearance changes apply immediately to all windows in this profile."),
-      looks, palettes, paletteHint, pins, liveTabs, typography, indicators,
+      looks, palettes, paletteHint, images.element, pins, liveTabs, typography, indicators,
       el("label", { class: "corners" }, rounded,
         el("span", { class: "panes", "aria-hidden": "true" }),
         el("span", {}, el("strong", {}, "Round website corners"),
@@ -232,7 +235,11 @@ export function attachPreferences(win, openManage) {
         const palette = Appearance.paletteFor(thumbnail.dataset.sineLook);
         if (palette === "original") delete thumbnail.dataset.sinePalette;
         else thumbnail.dataset.sinePalette = palette;
+        if (thumbnail.dataset.sineLook.startsWith("porcelain")) {
+          paintImage(thumbnail.querySelector(".landscape"), imageChoice(controller.activeId), thumbnail.dataset.sineLook);
+        }
       }
+      images.sync();
       palettes.disabled = look === "native";
       paletteHint.textContent = palettes.disabled
         ? "Choose a built-in appearance to change its colors."

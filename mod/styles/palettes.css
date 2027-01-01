@@ -73,6 +73,10 @@
   --sw-active: #fff;
   --sw-touch: #d5e7db;
   --sw-art: url("chrome://sine-workspaces/content/styles/porcelain.svg");
+  --sw-title: #183e35;
+  --sw-subtitle: #2e5144;
+  --sw-action: #f7fff0a8;
+  --sw-action-hover: white;
 }
 :is(:root, .sw-palette)[data-sine-look="porcelain-dark"] {
   --sw-scheme: dark;
@@ -85,6 +89,10 @@
   --sw-active: #2b423d;
   --sw-touch: #26443c;
   --sw-art: url("chrome://sine-workspaces/content/styles/porcelain-dark.svg");
+  --sw-title: #f2fbef;
+  --sw-subtitle: #c9e8dd;
+  --sw-action: #112527a6;
+  --sw-action-hover: #162f30;
 }
 
 /* Separate inks keep accents readable on both the light and dark surfaces.
@@ -122,6 +130,20 @@
 }
 :is(:root, .sw-palette)[data-sine-look|="porcelain"] {
   --sw-landscape: linear-gradient(var(--sw-art-tint, transparent), var(--sw-art-tint, transparent)), var(--sw-art);
+}
+
+/* The header can have the opposite lighting and an untinted image in a
+   tinted sidebar. Keep the artwork palette local to the header. */
+.sw-artwork:not([data-sine-palette]) { --sw-art-tint: transparent; }
+.sw-artwork {
+  --sw-art-size: 100% 100%;
+  --sw-veil: color-mix(in srgb, var(--sw-bg) 55%, transparent);
+  --sw-header-shade: radial-gradient(ellipse 55% 60% at 16% 32%, var(--sw-veil) 36%, transparent);
+}
+.sw-artwork.sw-photo {
+  --sw-art-size: cover;
+  --sw-veil: color-mix(in srgb, var(--sw-bg) 94%, transparent);
+  --sw-header-shade: linear-gradient(105deg, var(--sw-veil) 24%, transparent 95%);
 }
 
 /* Family IDs come from the same allowlist as the settings controls. */

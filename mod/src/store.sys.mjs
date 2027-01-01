@@ -197,7 +197,7 @@ export const Appearance = {
   observe(callback) {
     const refresh = () => callback(this.value);
     const prefs = [LOOK_PREF, PALETTE_PREF, FOLLOW_PREF, FAMILY_PREF, SIZE_PREF, ROUND_PREF,
-      INDICATOR_PREF, PINS_PREF, LIVE_TABS_PREF];
+      INDICATOR_PREF, PINS_PREF, LIVE_TABS_PREF, "sine-workspaces.porcelain."];
     for (const pref of prefs) Services.prefs.addObserver(pref, refresh);
     return () => {
       for (const pref of prefs) Services.prefs.removeObserver(pref, refresh);

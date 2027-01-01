@@ -68,7 +68,7 @@ export class WorkspacesStrip {
     // whenever it ends up detached.
     this.#place();
     this.#watch();
-    this._stopPreferences = attachPreferences(this.win, () => this.openManage());
+    this._stopPreferences = attachPreferences(this.win, () => this.openManage(), this.controller);
   }
 
   // Insert the strip into its preferred home: inside the vertical-tabs list,
@@ -199,7 +199,10 @@ export class WorkspacesStrip {
       check(item, item.getAttribute("value") === selected[name]);
     }
     // Independent preferences must preserve the open filter and reading mode.
-    if (this.frame.look === id) return this.frame.menu.sync();
+    if (this.frame.look === id) {
+      this.frame.syncImage();
+      return this.frame.menu.sync();
+    }
     this.frame.apply(id);
     this.render();
   }

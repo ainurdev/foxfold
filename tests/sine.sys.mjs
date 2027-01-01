@@ -19,6 +19,7 @@ if (Services.env.get("SINE_WORKSPACES_TEST") === PathUtils.profileDir &&
       Services.prefs.clearUserPref("sine-workspaces." + key);
     }
     for (const pref of Services.prefs.getChildList("sine-workspaces.palette.")) Services.prefs.clearUserPref(pref);
+    for (const pref of Services.prefs.getChildList("sine-workspaces.porcelain.")) Services.prefs.clearUserPref(pref);
   };
   Services.prefs.setIntPref("browser.startup.page", restart ? 3 : 0);
   Services.prefs.setBoolPref("browser.sessionstore.resume_from_crash", false);

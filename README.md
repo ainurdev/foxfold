@@ -206,6 +206,36 @@ profile. Switching looks leaves unsaved workspace edits alone.
 The default only applies while no look is saved. Foxfold never changes a look
 you picked, **Follow Firefox** included.
 
+### Porcelain sidebar images
+
+With Porcelain Light or Dark selected, open **Settings → Foxfold → Sidebar
+image**. **Apply to** starts at **All workspaces**. Pick a workspace there
+to give it its own picture. For a shortcut, open **••• → Sidebar image…**
+on the header. This starts with the current workspace selected. **Use shared
+image** returns that workspace to the shared picture, color and lighting.
+
+The gallery groups the drawings by subject.
+
+- **Nature** includes Mountain lake (the default) and West light.
+- **Alan Wake** includes The causeway, The old gate and Still water.
+- **Dota 2** includes Mid lane, Radiant Ancient and Roshan’s pit.
+- **General** includes Fox hollow.
+
+**Image color** follows the sidebar’s color scheme until you pick Original,
+Ocean, Iris, Rose or Sand. **Image lighting** follows Porcelain Light or Dark
+until you choose Light or Dark yourself. For example, you can keep The
+causeway at night in Sand while the rest of the sidebar stays light blue.
+These settings apply immediately across windows and survive a restart.
+
+**Choose image…** adds a picture Firefox can open to **My images**. Foxfold
+saves a still WebP copy in the profile’s `sine-workspaces-porcelain/` folder.
+It fits the picture to the header, cropping the edges as needed. Your picture
+starts in its original colors. Lighting sets the text and shading over it.
+Nothing is sent to a server. **Remove** in Settings deletes the saved copy
+and clears choices that used it. The original file stays where it was.
+
+### Sidebar controls
+
 All six built-in looks include **Find a tab**, a new-tab button and a moon beside
 unloaded tabs. Pins wrap as the sidebar narrows. A filter lists matching
 tabs in the current workspace, including folded children. Choosing a

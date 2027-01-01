@@ -3,6 +3,7 @@
 @import url("chrome://sine-workspaces/content/styles/palettes.css");
 @import url("chrome://sine-workspaces/content/styles/font-controls.css");
 @import url("chrome://sine-workspaces/content/styles/pins.css");
+@import url("chrome://sine-workspaces/content/styles/image-picker.css");
 
 #sine-ws-settings {
   --sw-rule: color-mix(in srgb, currentColor 18%, transparent);
@@ -64,7 +65,8 @@
   & [data-sine-look|="porcelain"] .landscape {
     display: block;
     background-image: var(--sw-landscape);
-    background-size: 100% 100%;
+    background-size: var(--sw-art-size);
+    background-position: center;
     background-blend-mode: color, normal;
   }
   & [data-sine-look|="porcelain"] .dock { order: 1; }

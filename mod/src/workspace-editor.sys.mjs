@@ -5,7 +5,7 @@ import Containers from "./containers.sys.mjs";
 import Rules from "./rules.sys.mjs";
 import { EMOJIS, IMAGE_TYPES, iconFromFile, iconLabel, iconNode, imageIcon } from "./icons.sys.mjs";
 
-export function workspaceEditor(pane, el) {
+export function workspaceEditor(pane, el, refreshImages) {
   const page = pane.ownerDocument.defaultView;
   const button = (label, action, attrs = {}) => {
     const node = el("button", { type: "button", ...attrs }, label);
@@ -78,6 +78,7 @@ export function workspaceEditor(pane, el) {
       const config = await Store.saveDraft(baseline, draft);
       if (!disposed) {
         load(config);
+        refreshImages();
         status.textContent = "Saved";
       }
     } catch (error) {
@@ -290,6 +291,7 @@ export function workspaceEditor(pane, el) {
     if (saving) return;
     const current = await Store.reload();
     if (disposed || saving) return;
+    refreshImages();
     if (dirty() || modal.open) {
       stale = true;
       changed();

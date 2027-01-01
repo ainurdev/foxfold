@@ -6,6 +6,7 @@
 // light or dark counterpart and the workspace commands. It writes the same
 // preferences as Settings. Right-clicking a workspace keeps the native menu.
 import { Appearance } from "./store.sys.mjs";
+import { imagePicker } from "./image-picker.sys.mjs";
 
 export class AppearanceMenu {
   constructor(owner) {
@@ -75,8 +76,13 @@ export class AppearanceMenu {
     this.partner = item("", () => { Appearance.value = Appearance.counterpart[0]; });
     const more = item("All appearance options", () => this.owner.openAppearance(anchor));
     more.setAttribute("aria-haspopup", "menu");
-    box.append(tools.element("b", "Appearance"), colors, this.partner, more, tools.element("hr"),
+    this.images = tools.button("", () => this.#showImages());
+    this.images.className = "sw-item";
+    this.images.append(tools.element("span", "Sidebar image…"));
+    this.main = tools.element("div");
+    this.main.append(tools.element("b", "Appearance"), colors, this.partner, this.images, more, tools.element("hr"),
       ...this.owner.commands.map(([label, command, options]) => item(label, command, options)));
+    box.append(this.main);
 
     box.addEventListener("keydown", event => this.#key(event));
     // Global search and other shortcuts can take the focus elsewhere.
@@ -97,6 +103,26 @@ export class AppearanceMenu {
     node.focus({ preventScroll: true, focusVisible: this.keys });
   }
 
+  #showImages() {
+    const picker = imagePicker(this.win.document, this.owner.controller, true);
+    const back = this.tools.button("‹ Appearance", () => this.#back());
+    back.className = "sw-item";
+    picker.element.prepend(back);
+    this.picker = picker;
+    this.box.append(picker.element);
+    this.main.hidden = true;
+    this.#place();
+    this.#focus(back);
+  }
+
+  #back() {
+    this.picker.element.remove();
+    this.picker = null;
+    this.main.hidden = false;
+    this.#place();
+    this.#focus(this.images);
+  }
+
   // Line up with the button's outer edge, inside the window at any width.
   #place() {
     const { box, anchor, win } = this;
@@ -114,6 +140,8 @@ export class AppearanceMenu {
     if (!this.open) return;
     const partner = Appearance.counterpart;
     if (!partner) return this.close(false);
+    this.images.hidden = !Appearance.value.startsWith("porcelain");
+    this.picker?.sync();
     const palette = Appearance.palette;
     for (const circle of this.circles) {
       const on = circle.value === palette;
@@ -132,14 +160,17 @@ export class AppearanceMenu {
     this.keys = true;
     const active = this.win.document.activeElement;
     const at = this.circles.indexOf(active);
-    if (key === "Escape") this.close();
+    if (key === "Escape" && this.picker) this.#back();
+    else if (key === "Escape") this.close();
+    else if (this.picker && active.localName === "select" && key !== "Tab") return;
     else if ((key === "ArrowLeft" || key === "ArrowRight") && at >= 0) {
       const step = (key === "ArrowRight") === this.box.matches(":dir(ltr)") ? 1 : -1;
       const next = this.circles.at((at + step) % this.circles.length);
       this.#focus(next);
       next.click();
     } else if (["ArrowUp", "ArrowDown", "Tab", "Home", "End"].includes(key)) {
-      const stops = [...this.box.querySelectorAll("button:enabled")].filter(b => b.tabIndex === 0);
+      const stops = [...this.box.querySelectorAll("button:enabled, select:enabled")]
+        .filter(b => b.tabIndex === 0 && !b.closest("[hidden]"));
       const back = key === "ArrowUp" || (key === "Tab" && event.shiftKey);
       const index = key === "Home" ? 0 : key === "End" ? -1 : stops.indexOf(active) + (back ? -1 : 1);
       const next = stops.at(index % stops.length);
@@ -153,6 +184,7 @@ export class AppearanceMenu {
     const { box, anchor } = this;
     if (!box) return;
     this.box = null;
+    this.picker = null;
     this.win.removeEventListener("mousedown", this.outside, true);
     this.win.removeEventListener("resize", this.resized);
     anchor.setAttribute("aria-expanded", "false");

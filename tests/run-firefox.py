@@ -50,7 +50,8 @@ def check_profile():
         sys.exit("Test profile already has a chrome loader or a redirected chrome directory")
     config_dir = chrome / "sine-mods/sine-workspaces/config"
     for path in (config_dir / "workspaces.json", config_dir / "workspaces.json.tmp",
-                 PROFILE / "sine-workspaces-snapshots", PROFILE / "sessionstore-backups"):
+                 PROFILE / "sine-workspaces-snapshots", PROFILE / "sine-workspaces-porcelain",
+                 PROFILE / "sessionstore-backups"):
         if path.resolve() != path:
             sys.exit("Refusing to use a redirected test workspace path")
     config = Path("/usr/lib/firefox/config.js")
