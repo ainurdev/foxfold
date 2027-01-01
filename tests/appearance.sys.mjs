@@ -73,9 +73,17 @@ export async function runAppearance(win, c, strip) {
   check(rect(strip.strip).top >= rect(ui(".sw-searchbar")).bottom &&
     win.getComputedStyle(ui(".sw-heading")).backgroundImage.includes("porcelain.svg") && unchanged(),
     "Porcelain moves the strip below the tabs and loads the landscape");
+  // Firefox puts a dragged width on the container around sidebar-main.
+  const launcher = doc.getElementById("sidebar-container");
+  const previousWidth = launcher.style.width;
+  launcher.style.width = "384px";
+  const pageWidth = () => rect(doc.getElementById("tabbrowser-tabpanels")).width;
+  const normalWidth = pageWidth();
+  const fillsSpace = () => rect(launcher).width === 56 && pageWidth() === normalWidth + 384 - 56;
   read.click();
   check(root.hasAttribute("sine-reading") && rect(read).width > 0 &&
     !rect(strip.strip).height && unchanged(), "reading mode keeps its exit button available");
+  check(fillsSpace(), "reading mode gives the page the space freed by a resized sidebar");
   const nativeRadius = css(surface(selected)).borderRadius;
   check(!root.hasAttribute("sine-rounded") && !corners.hasAttribute("checked"), "custom corners default to off");
   corners.doCommand();
@@ -86,12 +94,16 @@ export async function runAppearance(win, c, strip) {
   theme("porcelain-dark");
   check(root.hasAttribute("sine-reading") && unchanged(), "Porcelain keeps reading mode across a light to dark switch");
   read.click();
+  check(rect(launcher).width === 384 && pageWidth() === normalWidth,
+    "leaving reading mode restores the custom sidebar width");
   check(css(ui(".sw-heading")).backgroundImage.includes("porcelain-dark.svg") &&
     css(host).colorScheme === "dark" && rect(strip.strip).top > rect(ui(".sw-searchbar")).top && unchanged(),
     "Porcelain Dark has a night landscape and the same bottom dock");
   ui(".sw-sidebar").click();
-  check(root.hasAttribute("sine-reading") && !rect(strip.strip).height, "Porcelain Dark supports reading mode");
+  check(root.hasAttribute("sine-reading") && !rect(strip.strip).height && fillsSpace(),
+    "Porcelain Dark gives the space back on a second toggle with rounded pages");
   ui(".sw-sidebar").click();
+  launcher.style.width = previousWidth;
   theme("line");
   corners.doCommand();
   check(css(surface(selected)).borderRadius === nativeRadius, "turning off corners restores Firefox's own radii");

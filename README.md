@@ -194,8 +194,9 @@ profile. Switching looks leaves unsaved workspace edits alone.
 - **Porcelain Light** is the default. It has a light sage frame and a mountain
   lake. **Porcelain Dark** uses deep green and a moonlit landscape. Both put
   the workspace dock at the bottom. Click the sidebar icon on the illustration
-  for reading mode. The same button at the top of the slim rail brings back the
-  tab list. Reading mode is local to the window.
+  for reading mode. The page expands up to the slim rail, even after you resize
+  the sidebar. Click the same button at the top of the rail to bring back the
+  tab list at its previous width. Reading mode is local to the window.
 - **Copper Light** and **Copper Dark** put the workspace strip above the pins. Click the loaded or
   sleeping count in the footer to open a list. Click it again to return.
 - **Graphite Light** and **Graphite Dark** have a separate workspace rail, compact rows and **All**,

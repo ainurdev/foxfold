@@ -437,9 +437,14 @@
     & .sw-drawer { border-top: 1px solid var(--sw-line); padding-top: 5px; }
   }
 
-  /* Reading mode only overrides layout. Firefox owns the user's saved width. */
+  /* Firefox reserves a resized sidebar's width on the outer container.
+     Shrink both layers without changing the saved width. */
   &[sine-reading] {
-    & sidebar-main { width: 56px !important; min-width: 56px !important; max-width: 56px !important; }
+    & #sidebar-container, & sidebar-main {
+      width: 56px !important;
+      min-width: 56px !important;
+      max-width: 56px !important;
+    }
     & #tabbrowser-tabs[orient="vertical"][expanded] {
       & :is(#sine-workspaces-strip, #tabbrowser-arrowscrollbox, #vertical-tabs-newtab-button,
              #vertical-pinned-tabs-splitter, .sw-drawer, .sw-heading > div, .sw-menu, .sw-search :is(span,kbd)) {
