@@ -217,7 +217,8 @@
     .city { grid-template-columns: 1fr; padding: 6px 8px; }
   }
   @media (max-width:860px) {
-    .stage { overflow: visible; min-height: 0; }
+    /* The handle on the sun and moon may pass the side, never widen the page. */
+    .stage { overflow: clip visible; min-height: 0; }
     .wsnow { opacity: .55; }
     .stars { opacity: 0!important; }
     main { padding: 14px 16px 24px; grid-template-rows: auto 268px auto; }

@@ -1187,6 +1187,15 @@ async function lakeFits({ Home, HomeData, prefs, check, sees, until, find, all, 
     await size(width, height);
     await sees(() => rows() === count, `Lakeside ${name}: the four groups take ${count === 1 ? "one row" : "a row each"}`);
     fits("Lakeside " + name);
+    // The sun and moon cross the page during the day. Look at every hour.
+    const slider = find("#ahead"), page = doc().documentElement, wide = [];
+    for (const minutes of [...Array.from({ length: 25 }, (_, i) => i * 60 - 720), 0]) {
+      slider.value = minutes;
+      slider.dispatchEvent(new (doc().defaultView.Event)("input", { bubbles: true }));
+      await new Promise(resolve => doc().defaultView.requestAnimationFrame(resolve));
+      if (page.scrollWidth > page.clientWidth) wide.push(minutes);
+    }
+    check(!wide.length, `Lakeside ${name}: nothing sticks out sideways at any hour ${wide}`);
     if (width === 1280) await shot("lakeside-" + (height === 800 ? "1280x800" : "short"), width, height);
   }
   // Many more shortcuts wrap below the drawing, not over it.
