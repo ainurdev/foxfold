@@ -1,5 +1,6 @@
 // Pause, resume and turn down real, nearly silent media from its Live Tabs
-// row. The pages are in run-firefox.py. Their titles report what they see.
+// row, and take tabs to other sites. The pages are in run-firefox.py. Their
+// titles report what they see.
 export async function runMediaControls(win, c, strip) {
   const { Appearance } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/store.sys.mjs");
   const { Volume } = ChromeUtils.importESModule("chrome://sine/content/sine-workspaces/src/volume.sys.mjs");
@@ -245,4 +246,250 @@ export async function runMediaControls(win, c, strip) {
   check(!media.section.childElementCount && !box(), "closed tabs leave no control behind");
   sidebar.launcherExpanded = expanded;
   Appearance.value = "native";
+}
+
+// A row belongs to the site that played. It goes when its tab really ends up
+// on another site, and stays for everything else that happens in the tab.
+// Firefox resolves *.localhost to this machine, so one.foxfold.localhost and
+// two.foxfold.localhost are one site and other.localhost is another.
+export async function runLeavingSites(win, c, strip) {
+  const b = win.gBrowser;
+  const { media } = strip;
+  const local = Services.env.get("SW_DUPLICATE_URL");
+  const at = (host, path) => local.replace("127.0.0.1", host) + path;
+  const one = path => at("one.foxfold.localhost", path);
+  const two = path => at("two.foxfold.localhost", path);
+  const other = path => at("other.localhost", path);
+  const sidebar = win.SidebarController._state;
+  const expanded = sidebar.launcherExpanded;
+  const selected = b.selectedTab;
+  const home = c.activeId;
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const check = (value, label) => {
+    if (!value) throw new Error(label);
+    dump("SW PASS " + label + "\n");
+  };
+  const wait = ms => new Promise(resolve => win.setTimeout(resolve, ms));
+  const url = tab => tab.linkedBrowser.currentURI.spec;
+  const until = async (condition, label) => {
+    for (let i = 0; i < 600; i++) {
+      if (condition()) return;
+      await wait(25);
+    }
+    throw new Error("Timed out: " + label + " (" + b.tabs.map(tab => [url(tab), tab.linkedBrowser.contentTitle,
+      tab.soundPlaying ? "speaker" : "no speaker", tab.linkedBrowser.browsingContext?.mediaController?.isAudible ? "audible" : "inaudible",
+      row(tab) ? "row" : "no row"].join(" ")).join(" | ") + ")");
+  };
+  const settled = tab => !tab.linkedBrowser.webProgress.isLoadingDocument;
+  const close = tab => b.removeTab(tab, { animate: false, skipSessionStore: true });
+  const go = (tab, to) => tab.linkedBrowser.fixupAndLoadURIString(to, { triggeringPrincipal: system });
+  const arrive = (tab, to) => until(() => url(tab) === to && settled(tab), "arriving at " + to);
+  const visit = (tab, to) => { go(tab, to); return arrive(tab, to); };
+  const run = (tab, code) => go(tab, tab.linkedBrowser.currentURI.specIgnoringRef + "#" + encodeURIComponent(code));
+  const state = tab => tab.linkedBrowser.contentTitle.split(" ")[0];
+  const row = tab => media.rows.get(tab);
+  const playing = (tab, what) => until(() => state(tab) === "playing" && tab.soundPlaying &&
+    row(tab)?.node.getAttribute("sine-device") === "audio", what + " plays and has a row");
+  // Paused, and past Firefox's delay before it clears the speaker.
+  const pause = async tab => {
+    run(tab, "a.pause()");
+    await until(() => state(tab) === "paused" && !tab.hasAttribute("soundplaying") && row(tab)?.node.hasAttribute("data-quiet"), "pausing");
+  };
+  const tabs = [];
+  const open = async to => {
+    const tab = b.addTrustedTab(to, { inBackground: true, skipAnimation: true });
+    tabs.push(tab);
+    await playing(tab, to);
+    return tab;
+  };
+  // Runs `act` and tells whether the tab's row was ever taken out meanwhile.
+  const stays = async (tab, label, act) => {
+    const { node } = row(tab);
+    let removed = false;
+    const observer = new win.MutationObserver(records => {
+      removed ||= records.some(record => [...record.removedNodes].includes(node));
+    });
+    observer.observe(media.section, { childList: true });
+    await act();
+    await wait(200);
+    observer.disconnect();
+    check(!removed && row(tab)?.node === node && media.played.has(tab), label);
+  };
+  // Nothing may bring the row back, also not for a moment.
+  const staysAway = async (tab, label, act) => {
+    let added = false;
+    const observer = new win.MutationObserver(() => { added ||= !!row(tab); });
+    observer.observe(media.section, { childList: true });
+    await act?.();
+    await wait(1500);
+    observer.disconnect();
+    check(!added && !row(tab) && !media.played.has(tab) && !tab.hasAttribute("sine-media"), label);
+  };
+
+  Services.prefs.setIntPref("media.autoplay.default", 0);
+  Services.prefs.setBoolPref("media.block-autoplay-until-in-foreground", false);
+  sidebar.launcherExpanded = true;
+  try {
+    const tab = await open(one("/media/plain"));
+    const peer = await open(one("/media/plain?peer"));
+    await pause(tab);
+
+    await stays(tab, "the next page of the same site keeps the paused row", () => visit(tab, one("/media/silent")));
+    await stays(tab, "another subdomain of the site keeps it", () => visit(tab, two("/media/silent")));
+    await stays(tab, "a reload keeps it", async () => {
+      b.reloadTab(tab);
+      await wait(100);
+      await arrive(tab, two("/media/silent"));
+    });
+    await stays(tab, "pushState and a new fragment keep it", async () => {
+      run(tab, "history.pushState(0, '', '/media/pushed')");
+      await arrive(tab, two("/media/pushed"));
+      await visit(tab, two("/media/pushed#0"));
+    });
+    await stays(tab, "a page of the site in a new process keeps it", () => visit(tab, two("/media/silent?isolated")));
+    await stays(tab, "a detour through another site that leads back keeps it", async () => {
+      go(tab, other("/to?" + one("/media/silent?back")));
+      await arrive(tab, one("/media/silent?back"));
+    });
+    await stays(tab, "a link to another site that opens no page keeps it", async () => {
+      go(tab, other("/empty"));
+      await wait(300);
+      await until(() => settled(tab), "an answer without a page");
+    });
+    await stays(tab, "a cancelled load of another site keeps it", async () => {
+      go(tab, other("/slow"));
+      await until(() => !settled(tab), "a slow load");
+      await wait(200);
+      tab.linkedBrowser.stop();
+      await wait(2200);
+      if (url(tab) !== one("/media/silent?back")) throw new Error("The cancelled load arrived");
+    });
+
+    // A paused tab in the background, next to one that plays.
+    await visit(tab, other("/media/silent"));
+    check(!row(tab) && !media.played.has(tab) && tab.isOpen && selected.selected && row(peer) && media.section.childElementCount === 1,
+      "opening another site removes only that tab's paused row");
+    tab.linkedBrowser.goBack();
+    await arrive(tab, one("/media/silent?back"));
+    await staysAway(tab, "going back does not restore it");
+    run(tab, "a.muted = false");
+    await playing(tab, "the earlier site");
+    check(row(tab).node === media.section.lastElementChild, "playing there again does, below the others");
+
+    // Leave in the middle of playback, by a link on the page.
+    await staysAway(tab, "sound that was playing does not bring the row back", async () => {
+      run(tab, "location = '" + other("/media/silent?link") + "'");
+      await until(() => url(tab) === other("/media/silent?link"), "following a link");
+      if (row(tab)) throw new Error("The row outlived its page");
+    });
+    tab.linkedBrowser.goBack();
+    await playing(tab, "a page that Back brings back in the middle of its sound");
+    check(true, "going back to a page that resumes its sound gives it a row");
+    await visit(tab, one("/media/plain?again"));
+    await playing(tab, "the site");
+    await visit(tab, other("/media/silent?late"));
+    await staysAway(tab, "a late speaker from the old page does not bring the row back", async () => {
+      tab.toggleAttribute("soundplaying", true);
+      b._tabAttrModified(tab, ["soundplaying"]);
+      await wait(100);
+      tab.toggleAttribute("soundplaying-scheduledremoval", true);
+      b._tabAttrModified(tab, ["soundplaying-scheduledremoval"]);
+      await wait(300);
+      tab.removeAttribute("soundplaying-scheduledremoval");
+      tab.removeAttribute("soundplaying");
+      b._tabAttrModified(tab, ["soundplaying", "soundplaying-scheduledremoval"]);
+    });
+
+    await visit(tab, one("/media/plain?third"));
+    await playing(tab, "the site");
+    const { node } = row(tab);
+    await visit(tab, other("/media/plain"));
+    await playing(tab, "a new site with its own sound");
+    check(row(tab).node !== node, "a new site that plays gets a row of its own");
+    await pause(tab);
+    await stays(tab, "which stays while paused on that site", () => visit(tab, other("/media/silent?next")));
+    go(tab, "http://gone.invalid/");
+    await until(() => url(tab) === "http://gone.invalid/", "an error page");
+    check(!row(tab), "an error page for another site removes the row");
+
+    // Addresses without a registrable domain, and Firefox's own pages.
+    await visit(tab, local + "/media/plain");
+    await playing(tab, "a bare IP address");
+    await pause(tab);
+    await stays(tab, "an IP address counts as one site", () => visit(tab, local + "/media/silent"));
+    await visit(tab, at("localhost", "/media/plain"));
+    check(!media.played.has(tab) || row(tab)?.node.getAttribute("sine-device") === "audio", "localhost is another site than its address");
+    await playing(tab, "localhost");
+    await pause(tab);
+    await stays(tab, "localhost counts as one site", () => visit(tab, at("localhost", "/media/silent")));
+    for (const page of ["about:newtab", "about:home", "about:blank"]) {
+      await visit(tab, one("/media/plain?" + page.slice(6)));
+      await playing(tab, "the site");
+      await pause(tab);
+      go(tab, page);
+      await until(() => url(tab) === page, page);
+      check(!row(tab) && !media.played.has(tab), page + " counts as another site");
+    }
+
+    // Only the page itself counts, not what it embeds.
+    // Pause first: Firefox logs an error of its own when a playing frame moves
+    // to another process.
+    const frame = await open(one("/media/frame"));
+    row(frame).play.click();
+    await until(() => state(frame) === "paused" && row(frame).node.hasAttribute("data-quiet"), "pausing the frame");
+    run(frame, "document.querySelector('iframe').src = '" + other("/media/silent") + "'");
+    await until(() => frame.linkedBrowser.browsingContext.children[0]?.currentURI?.spec === other("/media/silent"), "the frame moves on");
+    await stays(frame, "a frame that goes to another site keeps the row", () => wait(600));
+    close(frame);
+
+    // Another workspace.
+    const away = [...strip._chips.keys()].find(id => id !== home);
+    await visit(peer, one("/media/plain?peer2"));
+    await playing(peer, "a tab");
+    c.moveTabsToWorkspace([peer], away);
+    await visit(peer, other("/media/silent"));
+    await staysAway(peer, "a tab in another workspace loses its row too");
+    check(c.activeId === home && !strip._chips.get(away).chip.hasAttribute("sine-device"), "and its workspace shows no speaker");
+
+    // Super-pins and super-bookmarks keep their row and forget the sound.
+    await visit(tab, one("/media/plain?pin"));
+    await playing(tab, "the site");
+    await pause(tab);
+    c.setSuperPinned([tab], true);
+    const pinned = row(tab).node;
+    await visit(tab, other("/media/silent?pin"));
+    check(row(tab)?.node === pinned && !media.played.has(tab), "a super-pin keeps its row on another site");
+    c.setSuperPinned([tab], false);
+    check(!row(tab) && !media.section.childElementCount, "removing the super-pin afterwards leaves no paused row");
+    await visit(tab, one("/media/plain?mark"));
+    await playing(tab, "the site");
+    await pause(tab);
+    c.addSuperBookmarks([tab]);
+    const mark = c.bookmarkOf(tab);
+    await visit(tab, other("/media/silent?mark"));
+    check(row(mark) && !media.played.has(tab), "a super-bookmark keeps its row on another site");
+    c.removeSuperBookmark(mark.id);
+    check(!row(tab) && !media.section.childElementCount, "removing the super-bookmark afterwards leaves no paused row");
+
+    // Waking a tab is no navigation away from anything.
+    await visit(tab, one("/media/plain?wake"));
+    await playing(tab, "the site");
+    const { TabStateFlusher } = ChromeUtils.importESModule(
+      "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs"
+    );
+    await TabStateFlusher.flush(tab.linkedBrowser);
+    b.discardBrowser(tab, true);
+    check(!row(tab), "unloading still clears the row");
+    c.select(tab);
+    await playing(tab, "the woken tab");
+    c.select(selected);
+    await pause(tab);
+    await stays(tab, "a woken tab that played keeps its row on its site", () => visit(tab, one("/media/silent?wake")));
+  } finally {
+    for (const tab of tabs) if (tab.isOpen) close(tab);
+    Services.prefs.clearUserPref("media.autoplay.default");
+    Services.prefs.clearUserPref("media.block-autoplay-until-in-foreground");
+  }
+  check(!media.section.childElementCount && !media.played.size, "closed tabs leave nothing behind");
+  sidebar.launcherExpanded = expanded;
 }

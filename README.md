@@ -309,6 +309,14 @@ it. Super-pins and super-bookmarks keep their own button instead. Firefox
 forgets which tabs have played when it restarts, and a tab moved to another
 window starts over there.
 
+Opening another site in the tab removes the shortcut too, and it comes back only
+when the tab plays again. The next video, a playlist, a reload and any other page
+of the same site keep it. Subdomains count as the same site, so
+`music.example.com` and `www.example.com` are one. A new tab page and Foxfold Home
+count as another site. Players and ads inside the page don't count, nor do
+downloads and loads you cancel. A super-pin or super-bookmark stays on another
+site, but removing it there leaves no paused shortcut behind.
+
 **Pause and play.** The button beside the speaker pauses the tab's media and
 resumes it, without visiting the tab. It uses the same Firefox controls as the
 media keys, so it works for ordinary video and audio, players embedded from
@@ -720,7 +728,7 @@ fixtures, changes its preferences and temporarily maps the repository modules
 through a test loader. It opens normal and private test windows, checks
 Settings, rule editing, pin grids, palettes, font switching, container styles,
 split panes, fullscreen, tab filters, reading mode, nested tab drops, links clicked in web pages,
-Live Tabs, paused audio rows, pausing and turning down real media, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
+Live Tabs, paused audio rows, leaving a site that played, pausing and turning down real media, super-pins and their favicons, super-bookmarks, the order of shortcuts, the ••• menu, switching motion,
 viewing workspaces without a tab
 and a snapshot round trip, then restarts Firefox to check session and
 appearance restore. Two more starts check Foxfold Home and Welcome as a new
@@ -728,7 +736,7 @@ install and after a restart, with weather answered by the test. Four more cover
 the default look and saved choices. `python3 tests/run-firefox.py home` runs only
 the Home part, `python3 tests/run-firefox.py links` only the clicks on links in
 web pages, `python3 tests/run-firefox.py media` only the playback and volume
-controls, with real but nearly silent sound, and `node tests/home-model.mjs` checks its rules without a browser.
+controls and leaving a site that played, with real but nearly silent sound, and `node tests/home-model.mjs` checks its rules without a browser.
 `python3 tests/test_runner.py` checks that the runner puts back what it moves.
 Each run first deletes the session that the previous run left in this profile. The runner gives up when Firefox reports no new check for
 60 seconds, so a busy machine makes a run slower but doesn't fail it. When a

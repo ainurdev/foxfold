@@ -6,7 +6,7 @@
 // permissions or binding a discarded browser. Live Tabs mirrors each source
 // in this window while leaving its native tab and audio controls in place. A tab
 // that has played audio keeps its row while quiet, until it is dismissed,
-// closed or unloaded.
+// closed, unloaded or goes to another site.
 import Store from "./store.sys.mjs";
 import { displayedIcon } from "./tab-display.sys.mjs";
 import { SuperMenu } from "./bookmarks.sys.mjs";
@@ -26,6 +26,8 @@ const priority = Object.keys(labels);
 const silent = [];
 // How long a press meant for the button that Dismiss just replaced is ignored.
 const SWAP_GRACE = 500;
+// How long sound after a move to another site may still be the old page's.
+const LEAVE_GRACE = 1000;
 const playback = ["activated", "deactivated", "playbackstatechange"];
 
 // Firefox's own media controls for a tab, the ones behind the media keys. They
@@ -33,6 +35,19 @@ const playback = ["activated", "deactivated", "playbackstatechange"];
 // and very short clips. A tab in a call gets none, whatever else it plays.
 function mediaController(tab) {
   return (tab?.linkedPanel && tab.linkedBrowser?.browsingContext?.mediaController) || null;
+}
+
+// The site a page belongs to: its registrable domain, so that subdomains count
+// as one. IP addresses and names like localhost are a site of their own, local
+// files are one together, and any other page without a host is one by itself.
+function siteOf(uri) {
+  try {
+    return Services.eTLD.getBaseDomain(uri);
+  } catch {}
+  try {
+    if (uri.host) return uri.host;
+  } catch {}
+  return uri.schemeIs("file") ? "file:" : uri.specIgnoringRef;
 }
 
 // Firefox clears the visible sharing attribute when all tracks are paused.
@@ -72,9 +87,13 @@ export class TabMedia {
     this.owner = owner;
     this.host = owner.win.gBrowser.tabContainer;
     this.live = new Map();
-    // Tabs that have played audio, in the order they first did. This only keeps
-    // rows and their places. What is live now is in `live` alone.
-    this.played = new Set();
+    // Tabs that have played audio and the site that did, in the order they
+    // first did. This only keeps rows and their places. What is live now is in
+    // `live` alone.
+    this.played = new Map();
+    // Tabs that just went to another site, with the timer that ends the wait.
+    this.leaving = new Map();
+    this.heard = new WeakMap(); // tab -> the media controller its speaker follows
     // One row per shortcut, keyed by its tab or by its super-bookmark.
     this.rows = new Map();
     this.menu = new SuperMenu(owner);
@@ -97,6 +116,55 @@ export class TabMedia {
     this.section.addEventListener("keydown", event => this.#nudge(event));
     for (const type of events) this.host.addEventListener(type, this);
     for (const tab of owner.win.gBrowser.tabs) this.update(tab);
+    // Firefox reports only pages that arrived. Downloads, links to other apps
+    // and cancelled loads never get here. A change within the page, as from
+    // pushState, can't leave the site.
+    this.progress = {
+      onLocationChange: (browser, progress, _request, location, flags) => {
+        if (!progress?.isTopLevel || flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) return;
+        const tab = owner.win.gBrowser.getTabForBrowser(browser);
+        if (!tab) return;
+        this.#arrive(tab, location);
+        this.#hear(tab);
+      },
+    };
+    owner.win.gBrowser.addTabsProgressListener(this.progress);
+  }
+
+  // A page that Back restores brings its own media controller, but Firefox's
+  // speaker keeps listening to the previous one and misses the sound. Connect
+  // it again, and catch up if the page already plays.
+  #hear(tab) {
+    const media = mediaController(tab);
+    if (!media || this.heard.get(tab) === media) return;
+    this.heard.set(tab, media);
+    tab.registerAudibleChangeHandler?.();
+    if (media.isAudible && !tab.soundPlaying) media.dispatchEvent(new this.owner.win.Event("audiblechange"));
+  }
+
+  // A tab's history of playing belongs to the site that played. Sound right
+  // after the move can be the old page's, so it counts only once it lasts.
+  #arrive(tab, location) {
+    const waiting = this.leaving.has(tab);
+    if (!waiting && (!this.played.has(tab) || this.played.get(tab) === siteOf(location))) return;
+    const { win } = this.owner;
+    win.clearTimeout(this.leaving.get(tab));
+    this.leaving.set(tab, win.setTimeout(() => {
+      this.leaving.delete(tab);
+      if (!this.live.get(tab)?.includes("audio")) return;
+      this.#remember(tab);
+      this.#syncRows();
+    }, LEAVE_GRACE));
+    if (this.played.delete(tab)) this.#syncRows();
+  }
+
+  #remember(tab) {
+    if (!this.leaving.has(tab)) this.played.set(tab, siteOf(tab.linkedBrowser.currentURI));
+  }
+
+  #settle(tab) {
+    this.owner.win.clearTimeout(this.leaving.get(tab));
+    this.leaving.delete(tab);
   }
 
   handleEvent({ type, target, detail }) {
@@ -356,7 +424,7 @@ export class TabMedia {
       const capturing = [...this.live].filter(([, devices]) => devices[0] !== "audio");
       capturing.sort(([, a], [, b]) => priority.indexOf(a[0]) - priority.indexOf(b[0]));
       // Audio rows keep the place they first got, playing or not.
-      const audio = this.mode === "all" ? this.played : [];
+      const audio = this.mode === "all" ? this.played.keys() : [];
       for (const tab of [...capturing.map(([tab]) => tab), ...audio]) {
         if (!shown.has(tab)) keys.add(tab);
       }
@@ -385,13 +453,15 @@ export class TabMedia {
   // Returns whether any row or badge has to change.
   update(tab, gone = false) {
     const forgotten = gone && this.played.delete(tab);
+    if (gone) this.#settle(tab);
     const devices = gone || tab.closing ? [] : activity(tab);
     const before = this.live.get(tab) || [];
     if (before.length === devices.length && before.every((kind, i) => kind === devices[i])) return forgotten;
     if (devices.length) this.live.set(tab, devices);
     else this.live.delete(tab);
     if (devices.includes("audio")) {
-      this.played.add(tab);
+      this.heard.set(tab, mediaController(tab));
+      this.#remember(tab);
       Volume.refresh(tab);
     }
 
@@ -446,6 +516,8 @@ export class TabMedia {
 
   destroy() {
     for (const type of events) this.host.removeEventListener(type, this);
+    this.owner.win.gBrowser.removeTabsProgressListener(this.progress);
+    for (const tab of this.leaving.keys()) this.#settle(tab);
     this.menu.destroy();
     this.reorder.destroy();
     this.section.remove();

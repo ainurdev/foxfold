@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from threading import Thread, Timer
+import time
 import wave
 
 TESTS = Path(__file__).resolve().parent
@@ -162,9 +163,18 @@ class Fixture(BaseHTTPRequestHandler):
             Fixture.icon_requests += 1
             self.send_error(404)
             return
+        if self.path == "/empty":
+            self.send_response(204)  # The tab stays where it is, as for a download.
+            self.end_headers()
+            return
+        if self.path == "/slow":
+            time.sleep(2)  # Long enough to cancel the load.
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/article")
+        elif self.path.startswith("/to?"):
+            self.send_response(302)
+            self.send_header("Location", self.path[4:])
         else:
             self.send_response(200)
         if self.path in self.icons:
@@ -185,10 +195,13 @@ class Fixture(BaseHTTPRequestHandler):
             page = {"page": LINKS, "frame": FRAME, "target": TARGET}.get(self.path[7:].split("?")[0])
             if page:
                 body = page.replace("PORT", str(self.server.server_port)).replace("METHOD", self.command).encode()
+        if self.path.endswith("?isolated"):
+            # Firefox gives such a page a new process and media controller.
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
         try:
+            self.end_headers()
             self.wfile.write(body)
         except ConnectionError:
             pass  # The page went away while its sound was still loading.

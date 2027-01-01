@@ -240,7 +240,8 @@ export async function runMedia(win, c, strip) {
 }
 
 // A tab that has played audio keeps its row while paused, until it is
-// dismissed, closed or unloaded.
+// dismissed, closed, unloaded or goes to another site. media-controls.sys.mjs
+// checks the last one with real sound.
 export async function runPausedAudio(win, c, strip) {
   const { Appearance } = ChromeUtils.importESModule("chrome://sine-workspaces/content/src/store.sys.mjs");
   const b = win.gBrowser;
@@ -286,6 +287,15 @@ export async function runPausedAudio(win, c, strip) {
   sidebar.launcherExpanded = true;
   const one = add(), two = add(), three = add();
   await Promise.all([one, two, three].map(tab => loaded(win, tab)));
+  const visit = (tab, path) => {
+    const arrived = loaded(win, tab);
+    tab.linkedBrowser.fixupAndLoadURIString(Services.env.get("SW_DUPLICATE_URL") + path, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+    return arrived;
+  };
+  // A super-bookmark needs a page with an address.
+  await visit(one, "/article");
   [one, two, three].forEach((tab, i) => {
     tab.setAttribute("label", "A long video title that does not fit in the row, part " + (i + 1));
     b._tabAttrModified(tab, ["label"]);
@@ -339,12 +349,9 @@ export async function runPausedAudio(win, c, strip) {
   check(two.selected && c.activeId === other && rows(one, two, three) && quiet(two),
     "visiting a paused tab in another workspace keeps every row");
   c.select(selected);
-  const arrived = loaded(win, one);
-  one.linkedBrowser.fixupAndLoadURIString(Services.env.get("SW_DUPLICATE_URL") + "/article", {
-    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
-  });
-  await arrived;
-  check(rows(one, two, three), "navigating a paused tab keeps its row");
+
+  await visit(one, "/article?next");
+  check(rows(one, two, three), "the next page of the same site keeps a paused tab's row and place");
 
   const enabled = Ci.nsIMediaManagerService.STATE_CAPTURE_ENABLED;
   share(three, { sharing: "microphone", microphone: enabled });
